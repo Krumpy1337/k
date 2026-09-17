@@ -6,6 +6,12 @@ struct Token {
     int end;
 }
 
+struct Lexer {
+    char* source;
+    int length;
+    int position;
+}
+
 // Token kinds:
 // 0 = end of input
 // 1 = identifier
@@ -283,4 +289,17 @@ int lex_one(char* source, int length, int position, struct Token* out) {
 
     out.kind = -1;
     return position + 1;
+}
+
+void lexer_init(char* source, int length, struct Lexer* lexer) {
+    lexer.source = source;
+    lexer.length = length;
+    lexer.position = 0;
+    return;
+}
+
+int next_token(struct Lexer* lexer, struct Token* out) {
+    let next = lex_one(lexer.source, lexer.length, lexer.position, out);
+    lexer.position = next;
+    return out.kind;
 }
