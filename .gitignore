@@ -1,3 +1,4 @@
 /target/
 *.vsix
 /runtime/build/
+/dist/

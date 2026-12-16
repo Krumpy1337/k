@@ -26,7 +26,8 @@
                 <RegistryValue Root="HKCU" Key="Software\K" Name="bin" Type="integer" Value="1" KeyPath="yes" />
                 <File Id="KExe" Name="k.exe" Source="$(var.KExe)" />
                 <File Id="KBuildCmd" Name="k-build.cmd" Source="$(var.KBuildCmd)" />
-                <Environment Id="UserPath" Name="PATH" Value="[BinDir]" Action="set" Part="last" System="no" Permanent="no" />
+                <!-- wixl 0.106 inverts Permanent; "yes" emits =-PATH so uninstall removes it. -->
+                <Environment Id="UserPath" Name="PATH" Value="[BinDir]" Action="set" Part="last" System="no" Permanent="yes" />
                 <RemoveFolder Id="RemoveBinDir" On="uninstall" />
               </Component>
             </Directory>

@@ -31,12 +31,11 @@ fn emits_string_data_and_byte_pointer_indexing() {
 }
 
 #[test]
-fn emits_linux_start_wrapper_for_main() {
+fn does_not_emit_start_wrapper_for_main() {
     let program = parse("int main() { return 0; }").unwrap();
     let assembly = emit(&program).unwrap();
-    assert!(assembly.contains(".globl _start"));
-    assert!(assembly.contains("call main"));
-    assert!(assembly.contains("mov rax, 60"));
+    assert!(assembly.contains(".globl main"));
+    assert!(!assembly.contains(".globl _start"));
 }
 
 #[test]
@@ -95,7 +94,7 @@ fn reserves_the_complete_size_of_local_structs() {
     )
     .unwrap();
     let assembly = emit(&program).unwrap();
-    assert!(assembly.contains("sub rsp, 24"));
+    assert!(assembly.contains("sub rsp, 32"));
 }
 
 #[test]

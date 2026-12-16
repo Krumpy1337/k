@@ -31,17 +31,94 @@ scratch=$root/target/conformance/$mode
 rm -rf "$scratch"
 mkdir -p "$scratch"
 
-# P3 replaces the body with a link against runtime/build/libk_rt.a once codegen
-# stops emitting `_start`.
-link_linux() {
-    as --64 -o "$2.o" "$1" && ld -o "$2" "$2.o"
+RUNTIME=$root/runtime/build/libk_rt.a
+RUNTIME_WIN=$root/runtime/build/k_rt_win.o
+MINGW_AS=${MINGW_AS:-x86_64-w64-mingw32-as}
+MINGW_CC=${MINGW_CC:-x86_64-w64-mingw32-gcc}
+
+# k_test_movaps faults unless its caller left rsp 16-byte aligned at the call.
+# k_test_rdi_rsi_probe calls k_test_probe_callee(1, 2, 3, 4, 5) the Win64 way
+# and returns 1 when the callee returned 15 and preserved rdi and rsi.
+write_helper() {
+    if [ "$mode" = windows ]; then arg=rcx; else arg=rdi; fi
+    cat <<HELPER
+.intel_syntax noprefix
+.text
+.globl k_test_movaps
+k_test_movaps:
+  push rbp
+  mov rbp, rsp
+  sub rsp, 16
+  movaps XMMWORD PTR [rsp], xmm0
+  mov rax, $arg
+  leave
+  ret
+HELPER
 }
 
+write_probe() {
+    cat <<'HELPER'
+.intel_syntax noprefix
+.text
+.globl k_test_rdi_rsi_probe
+k_test_rdi_rsi_probe:
+  push rbp
+  mov rbp, rsp
+  push rdi
+  push rsi
+  sub rsp, 48
+  mov rdi, 0x1122334455667788
+  mov rsi, 0x0102030405060708
+  mov QWORD PTR [rsp+32], 5
+  mov rcx, 1
+  mov rdx, 2
+  mov r8, 3
+  mov r9, 4
+  call k_test_probe_callee
+  cmp rax, 15
+  jne .Lprobe_fail
+  mov rcx, 0x1122334455667788
+  cmp rdi, rcx
+  jne .Lprobe_fail
+  mov rcx, 0x0102030405060708
+  cmp rsi, rcx
+  jne .Lprobe_fail
+  mov rax, 1
+  jmp .Lprobe_done
+.Lprobe_fail:
+  mov rax, 0
+.Lprobe_done:
+  add rsp, 48
+  pop rsi
+  pop rdi
+  leave
+  ret
+HELPER
+}
+
+# Objects a fixture links besides itself: the movaps helper, plus the probe
+# when the fixture calls it.
+helpers() {
+    printf '%s\n' "$scratch/helper$1.o"
+    if grep -q k_test_rdi_rsi_probe "$2"; then
+        printf '%s\n' "$scratch/rdi_rsi_probe$1.o"
+    fi
+}
+
+link_linux() {
+    as --64 -o "$2.o" "$1" &&
+        ld --build-id=none -o "$2" "$2.o" $(helpers "" "$1") "$RUNTIME"
+}
+
+# Runs the Win64 object on Linux through the ms_abi shim, and also links a PE
+# with mingw against k_rt_win.o to prove no symbol is left unresolved.
 link_windows() {
-    sed 's/^\.section \.rdata,"dr"/.section .rodata/' "$1" >"$2.elf.s" &&
-        as --64 -o "$2.o" "$2.elf.s" &&
+    as --64 -o "$2.o" "$1" &&
         objcopy --redefine-sym main=k_main "$2.o" &&
-        gcc -no-pie -o "$2" "$SHIM" "$2.o"
+        gcc -no-pie -o "$2" "$SHIM" "$2.o" $(helpers "" "$1") &&
+        "$MINGW_AS" -o "$2.pe.o" "$1" &&
+        "$MINGW_CC" -nostdlib -Wl,--no-insert-timestamp -Wl,-e,k_rt_entry \
+            -o "$2.exe" "$2.pe.o" $(helpers .pe "$1") "$RUNTIME_WIN" -lkernel32
 }
 
 if [ "$mode" = windows ]; then
@@ -53,13 +130,28 @@ if [ "$mode" = windows ]; then
         cat "$scratch/probe.err" >&2
         exit 1
     fi
-    if [ ! -f "$SHIM" ]; then
-        echo "conformance: missing $SHIM" >&2
-        exit 2
-    fi
+    for need in "$SHIM" "$RUNTIME_WIN"; do
+        if [ ! -f "$need" ]; then
+            echo "conformance: missing $need (run make -C runtime)" >&2
+            exit 2
+        fi
+    done
 else
     run_target=$LINUX_TARGET
     reject_targets="$LINUX_TARGET $KRUMPYOS_TARGET"
+    if [ ! -f "$RUNTIME" ]; then
+        echo "conformance: missing $RUNTIME (run make -C runtime)" >&2
+        exit 2
+    fi
+fi
+
+write_helper >"$scratch/helper.s"
+as --64 -o "$scratch/helper.o" "$scratch/helper.s"
+if [ "$mode" = windows ]; then
+    write_probe >"$scratch/rdi_rsi_probe.s"
+    as --64 -o "$scratch/rdi_rsi_probe.o" "$scratch/rdi_rsi_probe.s"
+    "$MINGW_AS" -o "$scratch/helper.pe.o" "$scratch/helper.s"
+    "$MINGW_AS" -o "$scratch/rdi_rsi_probe.pe.o" "$scratch/rdi_rsi_probe.s"
 fi
 
 reason=

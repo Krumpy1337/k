@@ -98,9 +98,6 @@ fn validate_instruction(
         Instruction::Scale { bytes } if *bytes <= 0 => errors.push(format!(
             "function `{func_name}` has invalid scale factor {bytes}",
         )),
-        Instruction::Call { arguments, .. } if *arguments > 6 => errors.push(format!(
-            "function `{func_name}` calls function with {arguments} arguments (max 6 supported)",
-        )),
         _ => {}
     }
 }

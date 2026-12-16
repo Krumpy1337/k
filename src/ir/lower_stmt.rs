@@ -9,6 +9,7 @@ use crate::parser::{Block, Expression, Function, Statement, UnaryOperator};
 pub(super) fn lower_function(
     function: &Function,
     structs: &BTreeMap<String, StructLayout>,
+    fn_returns: &BTreeMap<String, IrType>,
 ) -> (String, IrFunction) {
     let mut locals = function
         .parameters
@@ -18,7 +19,7 @@ pub(super) fn lower_function(
             ty: ir_type(&parameter.ty),
         })
         .collect::<Vec<_>>();
-    collect_locals(&function.body, &mut locals);
+    collect_locals(&function.body, structs, fn_returns, &mut locals);
 
     let mut builder = FunctionBuilder {
         blocks: vec![BasicBlock {
@@ -27,6 +28,7 @@ pub(super) fn lower_function(
         }],
         locals: &locals,
         structs,
+        fn_returns,
     };
     let end = builder.block(0, &function.body);
     if !builder.terminated(end) {
@@ -45,7 +47,12 @@ pub(super) fn lower_function(
     )
 }
 
-fn collect_locals(block: &Block, locals: &mut Vec<Local>) {
+fn collect_locals(
+    block: &Block,
+    structs: &BTreeMap<String, StructLayout>,
+    fn_returns: &BTreeMap<String, IrType>,
+    locals: &mut Vec<Local>,
+) {
     for statement in &block.statements {
         match statement {
             Statement::Declare { ty, name, .. } => locals.push(Local {
@@ -54,45 +61,78 @@ fn collect_locals(block: &Block, locals: &mut Vec<Local>) {
             }),
             Statement::Let { name, value, .. } => locals.push(Local {
                 name: name.clone(),
-                ty: expression_type_with_locals(value, locals),
+                ty: expression_type_with_locals(value, structs, fn_returns, locals),
             }),
             Statement::If {
                 then_branch,
                 else_branch,
                 ..
             } => {
-                collect_locals(then_branch, locals);
+                collect_locals(then_branch, structs, fn_returns, locals);
                 if let Some(else_branch) = else_branch {
-                    collect_locals(else_branch, locals);
+                    collect_locals(else_branch, structs, fn_returns, locals);
                 }
             }
-            Statement::While { body, .. } | Statement::Block(body) => collect_locals(body, locals),
+            Statement::While { body, .. } | Statement::Block(body) => {
+                collect_locals(body, structs, fn_returns, locals);
+            }
             Statement::Assign { .. } | Statement::Return { .. } | Statement::Expression { .. } => {}
         }
     }
 }
 
-fn expression_type_with_locals(expression: &Expression, locals: &[Local]) -> IrType {
+fn expression_type_with_locals(
+    expression: &Expression,
+    structs: &BTreeMap<String, StructLayout>,
+    fn_returns: &BTreeMap<String, IrType>,
+    locals: &[Local],
+) -> IrType {
     match expression {
         Expression::Name { value, .. } => locals
             .iter()
             .find(|local| local.name == *value)
             .map(|local| local.ty.clone())
             .unwrap_or(IrType::Int),
+        Expression::Call { callee, .. } => match callee.as_ref() {
+            Expression::Name { value, .. } => fn_returns.get(value).cloned().unwrap_or(IrType::Int),
+            _ => IrType::Int,
+        },
+        Expression::Field { base, field, .. } => {
+            let base_ty = expression_type_with_locals(base, structs, fn_returns, locals);
+            let struct_name = match base_ty {
+                IrType::Struct(name) => Some(name),
+                IrType::Pointer(inner, _) => match *inner {
+                    IrType::Struct(name) => Some(name),
+                    _ => None,
+                },
+                _ => None,
+            };
+            struct_name
+                .and_then(|name| structs.get(&name))
+                .and_then(|layout| layout.fields.get(field))
+                .map(|field| field.ty.clone())
+                .unwrap_or(IrType::Int)
+        }
         Expression::Unary {
             operator: UnaryOperator::Dereference,
             operand,
             ..
-        } => match expression_type_with_locals(operand, locals) {
+        } => match expression_type_with_locals(operand, structs, fn_returns, locals) {
             IrType::Pointer(inner, _) => *inner,
             _ => IrType::Int,
         },
-        Expression::Index { base, .. } => match expression_type_with_locals(base, locals) {
-            IrType::Pointer(inner, _) => *inner,
-            _ => IrType::Int,
-        },
-        Expression::Unary { operand, .. } => expression_type_with_locals(operand, locals),
-        Expression::Binary { left, .. } => expression_type_with_locals(left, locals),
+        Expression::Index { base, .. } => {
+            match expression_type_with_locals(base, structs, fn_returns, locals) {
+                IrType::Pointer(inner, _) => *inner,
+                _ => IrType::Int,
+            }
+        }
+        Expression::Unary { operand, .. } => {
+            expression_type_with_locals(operand, structs, fn_returns, locals)
+        }
+        Expression::Binary { left, .. } => {
+            expression_type_with_locals(left, structs, fn_returns, locals)
+        }
         Expression::Cast { ty, .. } => ir_type(ty),
         _ => expression_type(expression),
     }
@@ -102,6 +142,7 @@ pub(super) struct FunctionBuilder<'locals> {
     pub(super) blocks: Vec<BasicBlock>,
     pub(super) locals: &'locals [Local],
     pub(super) structs: &'locals BTreeMap<String, StructLayout>,
+    pub(super) fn_returns: &'locals BTreeMap<String, IrType>,
 }
 
 impl FunctionBuilder<'_> {

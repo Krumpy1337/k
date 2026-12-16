@@ -8,6 +8,7 @@ pub enum Target {
     #[default]
     X86_64SystemV,
     X86_64KrumpyOs,
+    X86_64Windows,
     Aarch64KrumpyOs,
 }
 
@@ -16,12 +17,13 @@ impl Target {
         match self {
             Self::X86_64SystemV => "x86_64-unknown-linux-gnu",
             Self::X86_64KrumpyOs => "x86_64-krumpyos",
+            Self::X86_64Windows => "x86_64-windows",
             Self::Aarch64KrumpyOs => "aarch64-krumpyos",
         }
     }
 
     pub fn is_implemented(self) -> bool {
-        matches!(self, Self::X86_64SystemV | Self::X86_64KrumpyOs)
+        !matches!(self, Self::Aarch64KrumpyOs)
     }
 }
 
@@ -32,6 +34,7 @@ impl FromStr for Target {
         match value {
             "x86_64-unknown-linux-gnu" | "linux-x86_64" => Ok(Self::X86_64SystemV),
             "x86_64-krumpyos" | "krumpyos-x86_64" => Ok(Self::X86_64KrumpyOs),
+            "x86_64-windows" | "windows-x86_64" => Ok(Self::X86_64Windows),
             "aarch64-krumpyos" | "krumpyos-aarch64" => Ok(Self::Aarch64KrumpyOs),
             _ => Err(TargetParseError {
                 value: value.to_owned(),
@@ -63,6 +66,10 @@ mod tests {
             Target::X86_64KrumpyOs
         );
         assert_eq!(
+            Target::from_str("x86_64-windows").unwrap(),
+            Target::X86_64Windows
+        );
+        assert_eq!(
             Target::from_str("aarch64-krumpyos").unwrap(),
             Target::Aarch64KrumpyOs
         );
@@ -72,5 +79,11 @@ mod tests {
     fn marks_aarch64_as_not_implemented_yet() {
         assert!(!Target::Aarch64KrumpyOs.is_implemented());
         assert!(Target::X86_64KrumpyOs.is_implemented());
+        assert!(Target::X86_64Windows.is_implemented());
+    }
+
+    #[test]
+    fn defaults_to_linux_on_every_host() {
+        assert_eq!(Target::default().name(), "x86_64-unknown-linux-gnu");
     }
 }

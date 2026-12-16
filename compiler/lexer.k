@@ -1,459 +1,412 @@
-// Allocation-free source scanner used as the first self-hosting component.
-
-struct Token {
-    int kind;
-    int start;
-    int end;
+struct Tokens {
+    u64* kind;
+    u64* start;
+    u64* end;
+    u64* value;
+    u64* file;
+    int len;
+    int cap;
 }
 
-struct Lexer {
-    char* source;
-    int length;
-    int position;
+void tokens_init(struct Tokens* tokens, struct Arena* arena) {
+    tokens.cap = limit_tokens();
+    tokens.len = 0;
+    tokens.kind = arena_words(arena, tokens.cap);
+    tokens.start = arena_words(arena, tokens.cap);
+    tokens.end = arena_words(arena, tokens.cap);
+    tokens.value = arena_words(arena, tokens.cap);
+    tokens.file = arena_words(arena, tokens.cap);
 }
 
-// Token kinds:
-// 0 = end of input
-// 1 = identifier
-// 2 = decimal integer
-// 3 = punctuation or operator
-// 4..13 = keywords
-// -1 = invalid input
-int lex_one(char* source, int length, int position, struct Token* out) {
-    let scanning = true;
-    while (scanning) {
-        if (position < length) {
-            let skipped = source[position];
-            if (skipped == ' ') {
-                position = position + 1;
-            } else {
-                if (skipped == '\n') {
-                    position = position + 1;
-                } else {
-                    if (skipped == '\t') {
-                        position = position + 1;
-                    } else {
-                        if (skipped == '\r') {
-                            position = position + 1;
-                        } else {
-                            if (skipped == '/') {
-                                if (position + 1 < length) {
-                                    if (source[position + 1] == '/') {
-                                        position = position + 2;
-                                        let comment_scanning = true;
-                                        while (comment_scanning) {
-                                            if (position < length) {
-                                            if (source[position] != '\n') {
-                                                position = position + 1;
-                                            } else {
-                                                comment_scanning = false;
-                                            }
-                                            } else {
-                                                comment_scanning = false;
-                                            }
-                                        }
-                                    } else {
-                                        scanning = false;
-                                    }
-                                } else {
-                                    scanning = false;
-                                }
-                            } else {
-                                scanning = false;
-                            }
-                        }
-                    }
-                }
-            }
+void token_push(struct Tokens* tokens, int kind, int start, int end, int value, int file) {
+    if (tokens.len >= tokens.cap) {
+        fail_capacity("tokens", tokens.cap);
+    }
+    let id = tokens.len;
+    tokens.kind[id] = (u64)kind;
+    tokens.start[id] = (u64)start;
+    tokens.end[id] = (u64)end;
+    tokens.value[id] = (u64)value;
+    tokens.file[id] = (u64)file;
+    tokens.len = id + 1;
+}
+
+int token_open(struct Tokens* tokens, int kind, int start, int file) {
+    token_push(tokens, kind, start, start, 0, file);
+    return tokens.len - 1;
+}
+
+bool token_closed(struct Tokens* tokens, int id) {
+    return (int)tokens.end[id] > (int)tokens.start[id];
+}
+
+void token_fail(struct Tokens* tokens, int id, int code, int byte, int end) {
+    tokens.kind[id] = (u64)49;
+    tokens.value[id] = (u64)(code * 256 + byte);
+    tokens.end[id] = (u64)end;
+}
+
+int byte_at(u8* source, int len, int at) {
+    if (at >= len) {
+        return -1;
+    }
+    return (int)source[at];
+}
+
+bool in_range(int value, int low, int high) {
+    if (value < low) {
+        return false;
+    }
+    return value <= high;
+}
+
+bool is_ident_start(int value) {
+    if (in_range(value, 97, 122)) {
+        return true;
+    }
+    if (in_range(value, 65, 90)) {
+        return true;
+    }
+    return value == 95;
+}
+
+bool is_ident_continue(int value) {
+    if (is_ident_start(value)) {
+        return true;
+    }
+    return in_range(value, 48, 57);
+}
+
+bool is_space(int value) {
+    if (value == 32) {
+        return true;
+    }
+    if (value == 9) {
+        return true;
+    }
+    if (value == 13) {
+        return true;
+    }
+    return value == 10;
+}
+
+bool is_printable(int value) {
+    return in_range(value, 32, 126);
+}
+
+bool at_trivia(u8* source, int len, int at) {
+    if (is_space(byte_at(source, len, at))) {
+        return true;
+    }
+    if (byte_at(source, len, at) != 47) {
+        return false;
+    }
+    return byte_at(source, len, at + 1) == 47;
+}
+
+int comment_end(u8* source, int len, int at, int fuel) {
+    let pos = at;
+    let steps = 0;
+    while (steps < fuel) {
+        steps = steps + 1;
+        if (pos >= len) {
+            return pos;
+        }
+        if ((int)source[pos] == 10) {
+            return pos;
+        }
+        pos = pos + 1;
+    }
+    fail_steps("lexer comment", fuel);
+    return pos;
+}
+
+int skip_trivia(u8* source, int len, int at, int fuel) {
+    let pos = at;
+    let steps = 0;
+    while (steps < fuel) {
+        steps = steps + 1;
+        if (at_trivia(source, len, pos) == false) {
+            return pos;
+        }
+        if (is_space((int)source[pos])) {
+            pos = pos + 1;
         } else {
-            scanning = false;
+            pos = comment_end(source, len, pos, len + 1);
         }
     }
-
-    if (position >= length) {
-        out.kind = 0;
-        out.start = position;
-        out.end = position;
-        return position;
-    }
-
-    let current = source[position];
-    out.start = position;
-    out.end = position + 1;
-
-    if (current == '\'') {
-        let next = position + 1;
-        if (next < length) {
-            if (source[next] == '\\') {
-                next = next + 1;
-                if (next < length) {
-                    next = next + 1;
-                }
-            } else {
-                next = next + 1;
-            }
-        }
-        if (next < length) {
-            if (source[next] == '\'') {
-                out.kind = 14;
-                out.end = next + 1;
-                return next + 1;
-            }
-        }
-        out.kind = -1;
-        out.end = next;
-        return next;
-    }
-    if (current == '"') {
-        let next = position + 1;
-        let closed = 0;
-        let scanning = 1;
-        while (scanning == 1) {
-            if (next < length) {
-                if (source[next] == '\\') {
-                    next = next + 1;
-                    if (next < length) {
-                        next = next + 1;
-                    }
-                } else {
-                    if (source[next] == '"') {
-                        closed = 1;
-                        next = next + 1;
-                        scanning = 0;
-                    } else {
-                        next = next + 1;
-                    }
-                }
-            } else {
-                scanning = 0;
-            }
-        }
-        if (closed == 1) {
-            out.kind = 15;
-            out.end = next;
-            return next;
-        }
-        out.kind = -1;
-        out.end = next;
-        return next;
-    }
-
-    if (current >= '0') {
-        if (current <= '9') {
-            let next = position + 1;
-            let scanning = true;
-            while (scanning) {
-                if (next < length) {
-                    let digit = source[next];
-                    if (digit >= '0') {
-                        if (digit <= '9') {
-                            next = next + 1;
-                        } else {
-                            scanning = false;
-                        }
-                    } else {
-                        scanning = false;
-                    }
-                } else {
-                    scanning = false;
-                }
-            }
-            out.kind = 2;
-            out.end = next;
-            return next;
-        }
-    }
-
-    let identifier_start = false;
-    if (current == '_') {
-        identifier_start = true;
-    }
-    if (current >= 'a') {
-        if (current <= 'z') {
-            identifier_start = true;
-        }
-    }
-    if (current >= 'A') {
-        if (current <= 'Z') {
-            identifier_start = true;
-        }
-    }
-    if (identifier_start) {
-        let next = position + 1;
-        let scanning = true;
-        while (scanning) {
-            if (next < length) {
-                let character = source[next];
-                let identifier_part = false;
-                if (character == '_') {
-                    identifier_part = true;
-                }
-                if (character >= 'a') {
-                    if (character <= 'z') {
-                        identifier_part = true;
-                    }
-                }
-                if (character >= 'A') {
-                    if (character <= 'Z') {
-                        identifier_part = true;
-                    }
-                }
-                if (character >= '0') {
-                    if (character <= '9') {
-                        identifier_part = true;
-                    }
-                }
-                if (identifier_part) {
-                    next = next + 1;
-                } else {
-                    scanning = false;
-                }
-            } else {
-                scanning = false;
-            }
-        }
-        out.kind = 1;
-        out.end = next;
-        if (next - position == 2) {
-            if (source[position] == 'i') {
-                if (source[position + 1] == 'f') {
-                    out.kind = 4;
-                }
-            }
-        }
-        if (next - position == 3) {
-            if (source[position] == 'i') {
-                if (source[position + 1] == 'n') {
-                    if (source[position + 2] == 't') {
-                        out.kind = 5;
-                    }
-                }
-            }
-            if (source[position] == 'l') {
-                if (source[position + 1] == 'e') {
-                    if (source[position + 2] == 't') {
-                        out.kind = 6;
-                    }
-                }
-            }
-        }
-        if (next - position == 4) {
-            if (source[position] == 'c') {
-                if (source[position + 1] == 'h') {
-                    if (source[position + 2] == 'a') {
-                        if (source[position + 3] == 'r') {
-                            out.kind = 7;
-                        }
-                    }
-                }
-            }
-            if (source[position] == 'e') {
-                if (source[position + 1] == 'l') {
-                    if (source[position + 2] == 's') {
-                        if (source[position + 3] == 'e') {
-                            out.kind = 8;
-                        }
-                    }
-                }
-            }
-            if (source[position] == 't') {
-                if (source[position + 1] == 'r') {
-                    if (source[position + 2] == 'u') {
-                        if (source[position + 3] == 'e') {
-                            out.kind = 9;
-                        }
-                    }
-                }
-            }
-        }
-        if (next - position == 5) {
-            if (source[position] == 'w') {
-                if (source[position + 1] == 'h') {
-                    if (source[position + 2] == 'i') {
-                        if (source[position + 3] == 'l') {
-                            if (source[position + 4] == 'e') {
-                                out.kind = 10;
-                            }
-                        }
-                    }
-                }
-            }
-            if (source[position] == 'f') {
-                if (source[position + 1] == 'a') {
-                    if (source[position + 2] == 'l') {
-                        if (source[position + 3] == 's') {
-                            if (source[position + 4] == 'e') {
-                                out.kind = 11;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (next - position == 6) {
-            if (source[position] == 'r') {
-                if (source[position + 1] == 'e') {
-                    if (source[position + 2] == 't') {
-                        if (source[position + 3] == 'u') {
-                            if (source[position + 4] == 'r') {
-                                if (source[position + 5] == 'n') {
-                                    out.kind = 12;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (next - position == 6) {
-            if (source[position] == 's') {
-                if (source[position + 1] == 't') {
-                    if (source[position + 2] == 'r') {
-                        if (source[position + 3] == 'u') {
-                            if (source[position + 4] == 'c') {
-                                if (source[position + 5] == 't') {
-                                    out.kind = 13;
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        return next;
-    }
-
-    if (current == '+') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '-') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '*') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '/') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '=') {
-        out.kind = 3;
-        if (position + 1 < length) {
-            if (source[position + 1] == '=') {
-                out.end = position + 2;
-                return position + 2;
-            }
-        }
-        return position + 1;
-    }
-    if (current == '!') {
-        if (position + 1 < length) {
-            if (source[position + 1] == '=') {
-                out.kind = 3;
-                out.end = position + 2;
-                return position + 2;
-            }
-        }
-        out.kind = -1;
-        return position + 1;
-    }
-    if (current == '<') {
-        out.kind = 3;
-        if (position + 1 < length) {
-            if (source[position + 1] == '=') {
-                out.end = position + 2;
-                return position + 2;
-            }
-            if (source[position + 1] == '<') {
-                out.end = position + 2;
-                return position + 2;
-            }
-        }
-        return position + 1;
-    }
-    if (current == '>') {
-        out.kind = 3;
-        if (position + 1 < length) {
-            if (source[position + 1] == '=') {
-                out.end = position + 2;
-                return position + 2;
-            }
-            if (source[position + 1] == '>') {
-                out.end = position + 2;
-                return position + 2;
-            }
-        }
-        return position + 1;
-    }
-    if (current == '&') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '|') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '^') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '~') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == ';') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == ',') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '(') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == ')') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '{') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '}') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '[') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == ']') {
-        out.kind = 3;
-        return position + 1;
-    }
-    if (current == '.') {
-        out.kind = 3;
-        return position + 1;
-    }
-
-    out.kind = -1;
-    return position + 1;
+    fail_steps("lexer trivia", fuel);
+    return pos;
 }
 
-void lexer_init(char* source, int length, struct Lexer* lexer) {
-    lexer.source = source;
-    lexer.length = length;
-    lexer.position = 0;
-    return;
+bool word_byte(int value, bool digits) {
+    if (digits) {
+        return in_range(value, 48, 57);
+    }
+    return is_ident_continue(value);
 }
 
-int next_token(struct Lexer* lexer, struct Token* out) {
-    let next = lex_one(lexer.source, lexer.length, lexer.position, out);
-    lexer.position = next;
-    return out.kind;
+int scan_word(u8* source, int len, int at, bool digits, int fuel) {
+    let pos = at;
+    let steps = 0;
+    while (steps < fuel) {
+        steps = steps + 1;
+        if (word_byte(byte_at(source, len, pos), digits) == false) {
+            return pos;
+        }
+        pos = pos + 1;
+    }
+    fail_steps("lexer word", fuel);
+    return pos;
+}
+
+bool word_is(u8* source, int start, int count, char* word) {
+    return bytes_equal_text(source, start, count, word, count + 1);
+}
+
+int keyword_type(u8* source, int start, int count) {
+    if (word_is(source, start, count, "int")) { return 4; }
+    if (word_is(source, start, count, "char")) { return 5; }
+    if (word_is(source, start, count, "u8")) { return 6; }
+    if (word_is(source, start, count, "u16")) { return 7; }
+    if (word_is(source, start, count, "u32")) { return 8; }
+    if (word_is(source, start, count, "u64")) { return 9; }
+    if (word_is(source, start, count, "i32")) { return 10; }
+    if (word_is(source, start, count, "i64")) { return 11; }
+    if (word_is(source, start, count, "bool")) { return 12; }
+    return 0;
+}
+
+int keyword_kind(u8* source, int start, int count) {
+    if (word_is(source, start, count, "struct")) { return 13; }
+    if (word_is(source, start, count, "extern")) { return 14; }
+    if (word_is(source, start, count, "if")) { return 15; }
+    if (word_is(source, start, count, "else")) { return 16; }
+    if (word_is(source, start, count, "while")) { return 17; }
+    if (word_is(source, start, count, "return")) { return 18; }
+    if (word_is(source, start, count, "let")) { return 19; }
+    if (word_is(source, start, count, "true")) { return 20; }
+    if (word_is(source, start, count, "false")) { return 21; }
+    return keyword_type(source, start, count);
+}
+
+int punct_pair(int value, int next) {
+    if (value == 61) {
+        if (next == 61) { return 27; }
+        return 26;
+    }
+    if (value == 33) {
+        if (next == 61) { return 28; }
+        return -1;
+    }
+    if (value == 60) {
+        if (next == 61) { return 30; }
+        if (next == 60) { return 37; }
+        return 29;
+    }
+    if (value == 62) {
+        if (next == 61) { return 32; }
+        if (next == 62) { return 38; }
+        return 31;
+    }
+    return -1;
+}
+
+int punct_single(int value) {
+    if (value == 43) { return 22; }
+    if (value == 45) { return 23; }
+    if (value == 42) { return 24; }
+    if (value == 47) { return 25; }
+    if (value == 38) { return 33; }
+    if (value == 124) { return 34; }
+    if (value == 94) { return 35; }
+    if (value == 126) { return 36; }
+    if (value == 59) { return 39; }
+    if (value == 44) { return 40; }
+    if (value == 40) { return 41; }
+    if (value == 41) { return 42; }
+    if (value == 123) { return 43; }
+    if (value == 125) { return 44; }
+    if (value == 91) { return 45; }
+    if (value == 93) { return 46; }
+    if (value == 46) { return 47; }
+    return -1;
+}
+
+int punct_width(int kind) {
+    if (kind == 27) { return 2; }
+    if (kind == 28) { return 2; }
+    if (kind == 30) { return 2; }
+    if (kind == 32) { return 2; }
+    if (kind == 37) { return 2; }
+    if (kind == 38) { return 2; }
+    return 1;
+}
+
+int lex_punct(struct Tokens* tokens, u8* source, int len, int at, int file) {
+    let value = (int)source[at];
+    let kind = punct_single(value);
+    if (kind < 0) {
+        kind = punct_pair(value, byte_at(source, len, at + 1));
+    }
+    if (kind < 0) {
+        token_push(tokens, 49, at, at + 1, 8 * 256 + value, file);
+        return at + 1;
+    }
+    let end = at + punct_width(kind);
+    token_push(tokens, kind, at, end, 0, file);
+    return end;
+}
+
+int escape_value(int value, int quote) {
+    if (value == 110) { return 10; }
+    if (value == 114) { return 13; }
+    if (value == 116) { return 9; }
+    if (value == 92) { return 92; }
+    if (value == quote) { return quote; }
+    return -1;
+}
+
+int char_escape(struct Tokens* tokens, int id, u8* source, int len, int at) {
+    let value = byte_at(source, len, at);
+    if (value < 0) {
+        token_fail(tokens, id, 2, 0, at);
+        return at;
+    }
+    let decoded = escape_value(value, 39);
+    if (decoded < 0) {
+        token_fail(tokens, id, 1, value, at + 1);
+        return at + 1;
+    }
+    tokens.value[id] = (u64)decoded;
+    return at + 1;
+}
+
+int char_body(struct Tokens* tokens, int id, u8* source, int len, int at) {
+    let value = byte_at(source, len, at);
+    if (value < 0) {
+        token_fail(tokens, id, 2, 0, at);
+        return at;
+    }
+    if (value == 92) {
+        return char_escape(tokens, id, source, len, at + 1);
+    }
+    if (is_printable(value)) {
+        tokens.value[id] = (u64)value;
+        return at + 1;
+    }
+    token_fail(tokens, id, 3, value, at + 1);
+    return at + 1;
+}
+
+int lex_char(struct Tokens* tokens, u8* source, int len, int at, int file) {
+    let id = token_open(tokens, 2, at, file);
+    let pos = char_body(tokens, id, source, len, at + 1);
+    if (token_closed(tokens, id)) {
+        return pos;
+    }
+    let close = byte_at(source, len, pos);
+    if (close < 0) {
+        token_fail(tokens, id, 4, 0, pos);
+        return pos;
+    }
+    if (close != 39) {
+        token_fail(tokens, id, 4, 0, pos + 1);
+        return pos + 1;
+    }
+    tokens.end[id] = (u64)(pos + 1);
+    return pos + 1;
+}
+
+int string_escape(struct Tokens* tokens, int id, u8* source, int len, int at) {
+    let value = byte_at(source, len, at);
+    if (value < 0) {
+        token_fail(tokens, id, 6, 0, at);
+        return at;
+    }
+    if (escape_value(value, 34) < 0) {
+        token_fail(tokens, id, 5, value, at + 1);
+    }
+    return at + 1;
+}
+
+int string_step(struct Tokens* tokens, int id, u8* source, int len, int at) {
+    let value = byte_at(source, len, at);
+    if (value < 0) {
+        token_fail(tokens, id, 6, 0, at);
+        return at;
+    }
+    if (value == 34) {
+        tokens.end[id] = (u64)(at + 1);
+        return at + 1;
+    }
+    if (value == 92) {
+        return string_escape(tokens, id, source, len, at + 1);
+    }
+    if (is_printable(value)) {
+        return at + 1;
+    }
+    token_fail(tokens, id, 7, value, at + 1);
+    return at + 1;
+}
+
+int lex_string(struct Tokens* tokens, int id, u8* source, int len, int at, int fuel) {
+    let pos = at;
+    let steps = 0;
+    while (steps < fuel) {
+        steps = steps + 1;
+        if (token_closed(tokens, id)) {
+            return pos;
+        }
+        pos = string_step(tokens, id, source, len, pos);
+    }
+    fail_steps("lexer string", fuel);
+    return pos;
+}
+
+int lex_next(struct Tokens* tokens, u8* source, int len, int pos, int file) {
+    let at = skip_trivia(source, len, pos, len + 1);
+    let value = byte_at(source, len, at);
+    if (value < 0) {
+        token_push(tokens, 48, at, at, 0, file);
+        return len + 1;
+    }
+    if (is_ident_start(value)) {
+        let word_end = scan_word(source, len, at + 1, false, len + 1);
+        let kind = keyword_kind(source, at, word_end - at);
+        token_push(tokens, kind, at, word_end, 0, file);
+        return word_end;
+    }
+    if (in_range(value, 48, 57)) {
+        let number_end = scan_word(source, len, at + 1, true, len + 1);
+        token_push(tokens, 1, at, number_end, 0, file);
+        return number_end;
+    }
+    if (value == 39) {
+        return lex_char(tokens, source, len, at, file);
+    }
+    if (value == 34) {
+        let id = token_open(tokens, 3, at, file);
+        return lex_string(tokens, id, source, len, at + 1, len + 1);
+    }
+    return lex_punct(tokens, source, len, at, file);
+}
+
+int lex_source(struct Tokens* tokens, u8* source, int len, int file, int fuel) {
+    let pos = 0;
+    let steps = 0;
+    while (steps < fuel) {
+        steps = steps + 1;
+        if (pos > len) {
+            return tokens.len;
+        }
+        pos = lex_next(tokens, source, len, pos, file);
+    }
+    fail_steps("lexer", fuel);
+    return tokens.len;
+}
+
+int lex_file(struct Tokens* tokens, struct Files* files, int file) {
+    let len = file_length(files, file);
+    return lex_source(tokens, file_source(files, file), len, file, len + 2);
 }

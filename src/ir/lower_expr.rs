@@ -246,6 +246,12 @@ impl FunctionBuilder<'_> {
                 .local(value)
                 .map(|local| local.ty.clone())
                 .unwrap_or(IrType::Int),
+            Expression::Call { callee, .. } => match callee.as_ref() {
+                Expression::Name { value, .. } => {
+                    self.fn_returns.get(value).cloned().unwrap_or(IrType::Int)
+                }
+                _ => IrType::Int,
+            },
             Expression::Field { base, field, .. } => struct_name(self.expression_type(base))
                 .and_then(|name| self.structs.get(&name))
                 .and_then(|layout| layout.fields.get(field))

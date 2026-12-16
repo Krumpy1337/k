@@ -211,65 +211,9 @@ mod tests {
     }
 
     #[test]
-    fn compiles_the_k_bootstrap_lexer() {
-        let source = include_str!("../compiler/lexer.k");
-        let assembly = compile_source(source).expect("bootstrap lexer should compile");
-        assert!(assembly.contains(".globl lex_one"));
-        assert!(assembly.contains("add rax, 8"));
-        assert!(assembly.contains("mov QWORD PTR [rdi], rax"));
-        assert!(assembly.contains(".globl next_token"));
-        assert!(assembly.contains(".globl lexer_init"));
-    }
-
-    #[test]
-    fn compiles_the_k_bootstrap_parser() {
-        let source = include_str!("../compiler/parser.k");
-        let assembly = compile_source(source).expect("bootstrap parser should compile");
-        assert!(assembly.contains(".globl parse_program"));
-        assert!(assembly.contains(".globl parse_program_ast"));
-        assert!(assembly.contains(".globl parser_init"));
-        assert!(assembly.contains(".globl next_token"));
-        assert!(assembly.contains(".globl token_slice"));
-        assert!(assembly.contains(".globl expression_arena_init"));
-        assert!(assembly.contains(".globl expression_argument_add"));
-        assert!(assembly.contains(".globl expression_tree"));
-        assert!(assembly.contains(".globl statement_arena_init"));
-        assert!(assembly.contains(".globl parse_program_tree"));
-        assert!(assembly.contains(".globl semantic_init"));
-        assert!(assembly.contains(".globl semantic_check_parser"));
-        assert!(assembly.contains(".globl semantic_expression_type"));
-        assert!(assembly.contains(".globl parse_type_kind"));
-        assert!(assembly.contains(".globl semantic_collect_signatures"));
-        assert!(assembly.contains(".globl semantic_function_index"));
-        assert!(assembly.contains(".globl semantic_field_type"));
-        assert!(assembly.contains(".globl ir_init"));
-        assert!(assembly.contains(".globl ir_lower_expression"));
-        assert!(assembly.contains(".globl ir_lower_program"));
-        assert!(assembly.contains(".globl ir_block_storage"));
-        assert!(assembly.contains(".globl ir_block_new"));
-        assert!(assembly.contains(".globl ir_emit_branch"));
-        assert!(assembly.contains(".globl ir_validate"));
-        assert!(source.contains("int ir_integer_literal("));
-        assert!(source.contains("if (node.kind == 7)"));
-        assert!(source.contains("ir.instructions[ir.instruction_count - 1].extra = 8"));
-    }
-
-    #[test]
     fn compiles_the_shared_lexer_conformance_fixture() {
         let source = include_str!("../compiler/lexer_conformance.k");
         let assembly = compile_source(source).expect("lexer conformance fixture should compile");
-        assert!(assembly.contains(".globl main"));
-    }
-
-    #[test]
-    fn compiles_the_k_lexer_conformance_harness() {
-        let source = include_str!("../compiler/lexer.k");
-        let harness = include_str!("../compiler/lexer_conformance_harness.k");
-        let combined = format!("{source}\n{harness}");
-        let assembly =
-            compile_source(&combined).expect("K lexer conformance harness should compile");
-        assert!(assembly.contains(".globl lex_one"));
-        assert!(assembly.contains(".globl lexer_conformance"));
         assert!(assembly.contains(".globl main"));
     }
 
@@ -279,55 +223,6 @@ mod tests {
         let assembly = compile_source(source).expect("hello world should compile");
         assert!(assembly.contains("mov rax, 1"));
         assert!(assembly.contains(".byte 72, 101, 108, 108, 111"));
-    }
-
-    #[test]
-    fn compiles_the_k_backend_slice() {
-        let source = include_str!("../compiler/backend.k");
-        let assembly = compile_source(source).expect("K backend slice should compile");
-        assert!(assembly.contains(".globl backend_init"));
-        assert!(assembly.contains(".globl backend_constant"));
-        assert!(assembly.contains(".globl backend_function_label"));
-        assert!(assembly.contains(".globl backend_binary"));
-        assert!(assembly.contains(".globl backend_call"));
-        assert!(assembly.contains(".globl backend_parameter_store"));
-        assert!(assembly.contains(".globl backend_branch"));
-        assert!(assembly.contains(".globl backend_jump"));
-        assert!(assembly.contains(".globl backend_block_label"));
-        assert!(source.contains("if (operator == 10)"));
-        assert!(source.contains("if (instruction.kind == 12)"));
-        assert!(source.contains("if (instruction.kind == 13)"));
-        assert!(assembly.contains(".globl backend_emit_instruction"));
-        assert!(assembly.contains(".globl backend_integer"));
-        assert!(assembly.contains(".globl backend_load_local"));
-        assert!(assembly.contains(".globl backend_store_local"));
-        assert!(assembly.contains(".globl backend_address_local"));
-        assert!(assembly.contains(".globl backend_field_address"));
-        assert!(assembly.contains(".globl backend_load"));
-        assert!(assembly.contains(".globl backend_scale"));
-        assert!(assembly.contains(".globl backend_store"));
-        assert!(assembly.contains(".globl backend_emit_block"));
-        assert!(assembly.contains(".globl backend_emit_function"));
-        assert!(source.contains("if (instruction.kind == 1)"));
-        assert!(source.contains("if (instruction.kind == 15)"));
-        assert!(source.contains("return backend_constant("));
-    }
-
-    #[test]
-    fn compiles_the_k_compiler_driver() {
-        let parser = include_str!("../compiler/parser.k");
-        let backend = include_str!("../compiler/backend.k");
-        let driver = include_str!("../compiler/driver.k");
-        let source = format!("{parser}\n{backend}\n{driver}");
-        let assembly = compile_source(&source).expect("K compiler driver should compile");
-        assert!(assembly.contains(".globl compiler_init"));
-        assert!(assembly.contains(".globl compiler_frontend"));
-        assert!(assembly.contains(".globl compiler_emit_backend"));
-        assert!(source.contains("parse_program_tree"));
-        assert!(source.contains("semantic_check_parser"));
-        assert!(source.contains("ir_lower_program"));
-        assert!(source.contains("ir_validate"));
-        assert!(source.contains("backend_emit_function"));
     }
 
     #[test]
@@ -383,16 +278,18 @@ mod tests {
 
     #[test]
     fn compiles_compiler_modules_via_multi_file() {
-        let lexer = include_str!("../compiler/lexer.k");
-        let parser = include_str!("../compiler/parser.k");
-        let backend = include_str!("../compiler/backend.k");
-        let driver = include_str!("../compiler/driver.k");
-        let main = include_str!("../compiler/main.k");
-        let assembly = super::compile_sources(&[parser, backend, driver, main])
-            .expect("multi-file compiler should compile");
-        assert!(assembly.contains(".globl compiler_init"));
-        assert!(assembly.contains(".globl compiler_emit_backend"));
+        let manifest = include_str!("../compiler/sources.txt");
+        let files: Vec<String> = manifest
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .map(|rel| std::fs::read_to_string(rel).expect("compiler source listed in sources.txt"))
+            .collect();
+        let refs: Vec<&str> = files.iter().map(String::as_str).collect();
+        let assembly =
+            super::compile_sources(&refs).expect("multi-file compiler should compile");
+        assert!(assembly.contains(".globl lex_file"));
+        assert!(assembly.contains(".globl cli_run"));
         assert!(assembly.contains(".globl main"));
-        let _ = lexer;
     }
 }

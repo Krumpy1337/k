@@ -17,6 +17,7 @@ pub mod codegen;
 pub mod driver;
 pub mod ir;
 pub mod lexer;
+pub mod lint;
 pub mod parser;
 pub mod sema;
 pub mod target;

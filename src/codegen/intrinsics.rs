@@ -51,9 +51,6 @@ fn krumpyos_intrinsic(instruction: &Instruction) -> Option<KernelIntrinsic> {
 
 impl Generator {
     pub(super) fn intrinsic(&mut self, instruction: &Instruction) -> Result<(), CodegenError> {
-        if let Instruction::PrintString(value) = instruction {
-            return self.print(value);
-        }
         let KernelIntrinsic {
             unavailable,
             assembly,
@@ -66,18 +63,31 @@ impl Generator {
         Ok(())
     }
 
-    /// Write `value` to stdout with a raw Linux `write` system call.
-    fn print(&mut self, value: &[u8]) -> Result<(), CodegenError> {
-        if self.target != Target::X86_64SystemV {
-            return Err(CodegenError::new(
-                "print is only available on the Linux System V target",
-            ));
+    /// Write `value` to stdout: a raw `write` system call on Linux, and
+    /// `k_rt_write(1, ptr, len)` through the normal call path on Windows.
+    pub(super) fn print(&mut self, value: &[u8], padded: bool) -> Result<(), CodegenError> {
+        match self.target {
+            Target::X86_64SystemV => {
+                let label = self.data_bytes(value.iter());
+                self.output.push_str(&format!(
+                    "  mov rax, 1\n  mov rdi, 1\n  lea rsi, {label}[rip]\n  mov rdx, {}\n  syscall\n",
+                    value.len()
+                ));
+            }
+            Target::X86_64Windows => {
+                let label = self.data_bytes(value.iter());
+                self.output.push_str(&format!(
+                    "  push 1\n  lea rax, {label}[rip]\n  push rax\n  push {}\n",
+                    value.len()
+                ));
+                self.call("k_rt_write", 3, padded);
+            }
+            Target::X86_64KrumpyOs | Target::Aarch64KrumpyOs => {
+                return Err(CodegenError::new(
+                    "print is only available on the hosted Linux and Windows targets",
+                ))
+            }
         }
-        let label = self.rodata_bytes(value.iter());
-        self.output.push_str(&format!(
-            "  mov rax, 1\n  mov rdi, 1\n  lea rsi, {label}[rip]\n  mov rdx, {}\n  syscall\n",
-            value.len()
-        ));
         Ok(())
     }
 }

@@ -7,35 +7,30 @@ pub struct Format {
     pub header: &'static str,
     /// Whether each function symbol gets a `.type NAME, @function` line.
     pub function_type_directive: bool,
-    /// Directive that switches to the read-only data section.
-    pub rodata_section: &'static str,
-    /// Process entry point emitted when the program defines `main`.
-    pub entry_stub: Option<&'static str>,
+    /// Directive that switches to the section holding string literals.
+    pub data_section: &'static str,
 }
 
 const HEADER: &str = ".intel_syntax noprefix\n.text\n";
 
-const LINUX_START: &str = ".globl _start\n.type _start, @function\n_start:\n  call main\n  mov rdi, rax\n  mov rax, 60\n  syscall\n\n";
-
-const ELF_LINUX: Format = Format {
+const ELF: Format = Format {
     header: HEADER,
     function_type_directive: true,
-    rodata_section: ".section .rodata",
-    entry_stub: Some(LINUX_START),
+    data_section: ".section .rodata",
 };
 
-const ELF_KRUMPYOS: Format = Format {
+/// Directives that both ELF `as` and the mingw PE `as` accept unchanged.
+const PORTABLE: Format = Format {
     header: HEADER,
-    function_type_directive: true,
-    rodata_section: ".section .rodata",
-    entry_stub: None,
+    function_type_directive: false,
+    data_section: ".data",
 };
 
 impl Format {
     pub fn for_target(target: Target) -> Option<&'static Format> {
         match target {
-            Target::X86_64SystemV => Some(&ELF_LINUX),
-            Target::X86_64KrumpyOs => Some(&ELF_KRUMPYOS),
+            Target::X86_64SystemV | Target::X86_64KrumpyOs => Some(&ELF),
+            Target::X86_64Windows => Some(&PORTABLE),
             Target::Aarch64KrumpyOs => None,
         }
     }

@@ -4,8 +4,15 @@ use crate::ir::{BasicBlock, Instruction};
 
 impl Generator {
     pub(super) fn block(&mut self, block: &BasicBlock, frame: &Frame) -> Result<(), CodegenError> {
-        for instruction in &block.instructions {
-            self.instruction(instruction, frame)?;
+        let plan = self.plan_calls(block);
+        let mut pads = Vec::new();
+        for (index, instruction) in block.instructions.iter().enumerate() {
+            self.pad_calls(&plan, block, index, &mut pads);
+            let padded = pads.last() == Some(&index);
+            if padded {
+                pads.pop();
+            }
+            self.instruction(instruction, frame, padded)?;
         }
         Ok(())
     }
@@ -14,6 +21,7 @@ impl Generator {
         &mut self,
         instruction: &Instruction,
         frame: &Frame,
+        padded: bool,
     ) -> Result<(), CodegenError> {
         match instruction {
             Instruction::Constant(value) => self.constant(*value),
@@ -35,7 +43,11 @@ impl Generator {
             Instruction::Cast(ty) => self.cast(ty),
             Instruction::Call {
                 name, arguments, ..
-            } => return self.call(name, *arguments),
+            } => {
+                self.call(name, *arguments, padded);
+                self.output.push_str("  push rax\n");
+            }
+            Instruction::PrintString(value) => return self.print(value, padded),
             Instruction::Pop => self.output.push_str("  add rsp, 8\n"),
             Instruction::Branch {
                 then_block,
@@ -52,8 +64,7 @@ impl Generator {
                 self.output
                     .push_str(&format!("  {value}\n  jmp {}\n", frame.return_label));
             }
-            Instruction::PrintString(_)
-            | Instruction::OutB
+            Instruction::OutB
             | Instruction::InB
             | Instruction::Cli
             | Instruction::Sti

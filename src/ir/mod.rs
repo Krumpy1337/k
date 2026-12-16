@@ -25,10 +25,17 @@ pub fn lower(program: &Program) -> Result<TypedProgram, Vec<sema::SemanticError>
     sema::check(program)?;
     let source = optimize::fold_constants(program);
     let structs = layout::build_struct_layouts(&source);
+    let mut fn_returns = std::collections::BTreeMap::new();
+    for ext in &source.extern_functions {
+        fn_returns.insert(ext.name.clone(), types::ir_type(&ext.return_type));
+    }
+    for function in &source.functions {
+        fn_returns.insert(function.name.clone(), types::ir_type(&function.return_type));
+    }
     let functions = source
         .functions
         .iter()
-        .map(|function| lower_stmt::lower_function(function, &structs))
+        .map(|function| lower_stmt::lower_function(function, &structs, &fn_returns))
         .map(|(name, mut function)| {
             optimize::optimize_function(&mut function);
             (name, function)

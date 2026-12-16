@@ -7,6 +7,7 @@ use std::str::FromStr;
 
 use k_compiler::driver::{combine_programs, compile_sources, compile_sources_for_target};
 use k_compiler::lexer::{Lexer, SpannedToken, TokenKind};
+use k_compiler::lint::{lint, SourceFile};
 use k_compiler::parser::parse;
 use k_compiler::sema::check;
 use k_compiler::target::Target;
@@ -40,6 +41,13 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
             check_files(&arguments)
+        }
+        "lint" => {
+            if arguments.is_empty() {
+                eprintln!("k lint: expected at least one .k source file");
+                return ExitCode::from(2);
+            }
+            lint_files(&arguments)
         }
         "emit" => {
             if arguments.is_empty() {
@@ -202,6 +210,40 @@ fn check_files(paths: &[String]) -> ExitCode {
     }
 }
 
+fn lint_files(paths: &[String]) -> ExitCode {
+    let mut files = Vec::new();
+    for path in paths {
+        match read_source(path) {
+            Ok(source) => files.push(SourceFile {
+                path: path.clone(),
+                source,
+            }),
+            Err(error) => {
+                eprintln!("k lint: cannot read `{path}`: {error}");
+                return ExitCode::from(1);
+            }
+        }
+    }
+    match lint(&files) {
+        Ok(violations) if violations.is_empty() => {
+            for path in paths {
+                println!("ok: {path}");
+            }
+            ExitCode::SUCCESS
+        }
+        Ok(violations) => {
+            for violation in violations {
+                eprintln!("{violation}");
+            }
+            ExitCode::from(1)
+        }
+        Err(error) => {
+            eprintln!("{error}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 fn emit_files(paths: &[String]) -> ExitCode {
     let mut sources = Vec::new();
     for path in paths {
@@ -262,5 +304,5 @@ fn read_source(path: &str) -> Result<String, String> {
 }
 
 fn print_usage() {
-    println!("K compiler prototype\n\nUsage:\n  k lex <file.k>                         Print the source tokens\n  k parse <file.k...>                    Print the parsed AST\n  k check <file.k...>                    Check names and types\n  k emit <file.k...>                     Emit default-target assembly\n  k compile <in.k...> <out.s> [target]   Compile for a target\n  k compile -o <out.s> <in.k...> [target] Compile for a target\n  k help                                 Show this help\n\nTargets:\n  x86_64-unknown-linux-gnu (default)\n  x86_64-krumpyos\n  aarch64-krumpyos (not implemented)\n");
+    println!("K compiler prototype\n\nUsage:\n  k lex <file.k>                         Print the source tokens\n  k parse <file.k...>                    Print the parsed AST\n  k check <file.k...>                    Check names and types\n  k lint <file.k...>                     Check the Power of 10 rules\n  k emit <file.k...>                     Emit default-target assembly\n  k compile <in.k...> <out.s> [target]   Compile for a target\n  k compile -o <out.s> <in.k...> [target] Compile for a target\n  k help                                 Show this help\n\nTargets:\n  x86_64-unknown-linux-gnu (default)\n  x86_64-krumpyos\n  aarch64-krumpyos (not implemented)\n");
 }

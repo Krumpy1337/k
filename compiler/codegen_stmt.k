@@ -1,0 +1,243 @@
+void cg_sk_push(struct Codegen* cg, int kind, int a, int b) {
+    if (cg.sk_len >= limit_parse_stack()) {
+        fail_capacity("cg stmt stack", limit_parse_stack());
+    }
+    cg.sk_kind[cg.sk_len] = (u64)kind;
+    cg.sk_a[cg.sk_len] = (u64)a;
+    cg.sk_b[cg.sk_len] = (u64)b;
+    cg.sk_len = cg.sk_len + 1;
+}
+
+void cg_emit_label_def(struct Codegen* cg, int id) {
+    out_text(cg.out, ".L");
+    out_decimal(cg.out, id);
+    out_text(cg.out, ":\n");
+}
+
+void cg_emit_jmp(struct Codegen* cg, int id) {
+    out_text(cg.out, "  jmp .L");
+    out_decimal(cg.out, id);
+    out_text(cg.out, "\n");
+}
+
+void cg_emit_jz(struct Codegen* cg, int id) {
+    out_text(cg.out, "  pop rax\n  cmp rax, 0\n  je .L");
+    out_decimal(cg.out, id);
+    out_text(cg.out, "\n");
+    cg.stack_depth = cg.stack_depth - 1;
+}
+
+void cg_emit_assign(struct Codegen* cg, int lhs, int rhs) {
+    let sc = abi_scratch(cg.target);
+    cg_emit_expr(cg, lhs, 1);
+    cg_emit_expr(cg, rhs, 0);
+    out_text(cg.out, "  pop rax\n  pop ");
+    out_text(cg.out, sc);
+    out_text(cg.out, "\n");
+    cg.stack_depth = cg.stack_depth - 2;
+    cg_emit_store_addr(cg, (int)cg.ast.expr_type[lhs], sc);
+}
+
+void cg_emit_if(struct Codegen* cg, int sid) {
+    let ast = cg.ast;
+    let l_else = cg_fresh_label(cg);
+    let l_end = cg_fresh_label(cg);
+    let el = (int)ast.stmt_c[sid];
+    let th = (int)ast.stmt_b[sid];
+    cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
+    if (el >= 0) {
+        cg_emit_jz(cg, l_else);
+        cg_sk_push(cg, 2, l_end, 0);
+        cg_sk_push(cg, 1, el, 0);
+        cg_sk_push(cg, 2, l_else, 0);
+        cg_sk_push(cg, 3, l_end, 0);
+        if (th >= 0) {
+            cg_sk_push(cg, 1, th, 0);
+        }
+        return;
+    }
+    cg_emit_jz(cg, l_end);
+    cg_sk_push(cg, 2, l_end, 0);
+    if (th >= 0) {
+        cg_sk_push(cg, 1, th, 0);
+    }
+}
+
+void cg_emit_stmt_cf(struct Codegen* cg, int sid, int k) {
+    let ast = cg.ast;
+    if (k == 4) {
+        cg_emit_if(cg, sid);
+        return;
+    }
+    if (k == 5) {
+        let l_cond = cg_fresh_label(cg);
+        let l_end = cg_fresh_label(cg);
+        let bd = (int)ast.stmt_b[sid];
+        cg_emit_label_def(cg, l_cond);
+        cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
+        cg_emit_jz(cg, l_end);
+        cg_sk_push(cg, 2, l_end, 0);
+        cg_sk_push(cg, 3, l_cond, 0);
+        if (bd >= 0) {
+            cg_sk_push(cg, 1, bd, 0);
+        }
+        return;
+    }
+    if (k == 6) {
+        let ex = (int)ast.stmt_a[sid];
+        if (ex >= 0) {
+            cg_emit_expr(cg, ex, 0);
+            out_text(cg.out, "  pop rax\n");
+            cg.stack_depth = cg.stack_depth - 1;
+        } else {
+            out_text(cg.out, "  mov rax, 0\n");
+        }
+        cg_emit_jmp(cg, cg.return_label);
+        return;
+    }
+    if (k == 7) {
+        cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
+        out_text(cg.out, "  pop rax\n");
+        cg.stack_depth = cg.stack_depth - 1;
+        return;
+    }
+    let bd = (int)ast.stmt_a[sid];
+    if (bd >= 0) {
+        cg_sk_push(cg, 1, bd, 0);
+    }
+}
+
+void cg_emit_one_stmt(struct Codegen* cg, int sid) {
+    let ast = cg.ast;
+    let k = (int)ast.stmt_kind[sid];
+    if (k == 1) {
+        cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
+        out_text(cg.out, "  pop rax\n");
+        cg.stack_depth = cg.stack_depth - 1;
+        cg_emit_local_store(cg, (int)ast.stmt_b[sid]);
+        return;
+    }
+    if (k == 2) {
+        return;
+    }
+    if (k == 3) {
+        cg_emit_assign(cg, (int)ast.stmt_a[sid], (int)ast.stmt_b[sid]);
+        return;
+    }
+    cg_emit_stmt_cf(cg, sid, k);
+}
+
+void cg_spill_params(struct Codegen* cg, int fid) {
+    let ast = cg.ast;
+    let pstart = (int)ast.fn_param_start[fid];
+    let plen = (int)ast.fn_param_len[fid];
+    let regc = abi_reg_count(cg.target);
+    let shadow = abi_shadow(cg.target);
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_params()) {
+        steps = steps + 1;
+        if (i >= plen) {
+            return;
+        }
+        let pid = pstart + i;
+        let lid = (int)ast.param_local[pid];
+        if (i < regc) {
+            out_text(cg.out, "  mov rax, ");
+            out_text(cg.out, abi_reg_name(cg.target, i));
+            out_text(cg.out, "\n");
+        } else {
+            let soff = 16 + shadow + (i - regc) * 8;
+            out_text(cg.out, "  mov rax, QWORD PTR [rbp+");
+            out_decimal(cg.out, soff);
+            out_text(cg.out, "]\n");
+        }
+        cg_emit_local_store(cg, lid);
+        i = i + 1;
+    }
+    fail_steps("cg spill params", limit_params());
+}
+
+void cg_dispatch_item(struct Codegen* cg, int kind, int a) {
+    if (kind == 2) {
+        cg_emit_label_def(cg, a);
+        return;
+    }
+    if (kind == 3) {
+        cg_emit_jmp(cg, a);
+        return;
+    }
+    let nxt = (int)cg.ast.stmt_next[a];
+    if (nxt >= 0) {
+        cg_sk_push(cg, 1, nxt, 0);
+    }
+    cg_emit_one_stmt(cg, a);
+}
+
+void cg_emit_fn_body(struct Codegen* cg, int fid) {
+    let ast = cg.ast;
+    cg.sk_len = 0;
+    cg.stack_depth = 0;
+    let first = (int)ast.fn_body_first[fid];
+    if (first >= 0) {
+        cg_sk_push(cg, 1, first, 0);
+    }
+    let steps = 0;
+    while (steps < limit_stmts()) {
+        steps = steps + 1;
+        if (cg.sk_len == 0) {
+            return;
+        }
+        cg.sk_len = cg.sk_len - 1;
+        let kind = (int)cg.sk_kind[cg.sk_len];
+        let a = (int)cg.sk_a[cg.sk_len];
+        cg_dispatch_item(cg, kind, a);
+    }
+    fail_steps("cg fn body", limit_stmts());
+}
+
+void cg_emit_fn(struct Codegen* cg, int fid) {
+    let ast = cg.ast;
+    let ff = (int)ast.fn_file[fid];
+    let fs = (int)ast.fn_start[fid];
+    let fe = (int)ast.fn_end[fid];
+    let frame = (int)ast.fn_frame_size[fid];
+    cg.return_label = cg_fresh_label(cg);
+    out_text(cg.out, ".globl ");
+    cg_emit_span(cg, ff, fs, fe);
+    out_text(cg.out, "\n");
+    cg_emit_span(cg, ff, fs, fe);
+    out_text(cg.out, ":\n  push rbp\n  mov rbp, rsp\n");
+    if (frame != 0) {
+        out_text(cg.out, "  sub rsp, ");
+        out_decimal(cg.out, frame);
+        out_text(cg.out, "\n");
+    }
+    cg_spill_params(cg, fid);
+    cg_emit_fn_body(cg, fid);
+    out_text(cg.out, "  mov rax, 0\n");
+    cg_emit_label_def(cg, cg.return_label);
+    out_text(cg.out, "  leave\n  ret\n\n");
+}
+
+void cg_emit_all(struct Codegen* cg) {
+    out_text(cg.out, ".intel_syntax noprefix\n.text\n");
+    let ast = cg.ast;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_functions()) {
+        steps = steps + 1;
+        if (i >= ast.fn_len) {
+            cg_emit_rodata(cg);
+            if (cg.target != 2) {
+                out_text(cg.out, ".section .note.GNU-stack,\"\",@progbits\n");
+            }
+            return;
+        }
+        if ((int)ast.fn_is_extern[i] == 0) {
+            cg_emit_fn(cg, i);
+        }
+        i = i + 1;
+    }
+    fail_steps("cg emit all", limit_functions());
+}

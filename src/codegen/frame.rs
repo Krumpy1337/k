@@ -38,6 +38,16 @@ impl Generator {
             frame_size += slot_size(&local.ty, &self.struct_sizes);
             slots.insert(local.name.clone(), frame_size);
         }
+        frame_size = (frame_size + 15) & !15;
+        if let Some(limit) = self.abi.frame_limit.filter(|&limit| frame_size >= limit) {
+            return Err(CodegenError {
+                message: format!(
+                    "stack frame of {frame_size} bytes in `{name}` exceeds the {} limit of {} bytes",
+                    self.target.name(),
+                    limit - 1
+                ),
+            });
+        }
         let return_label = self.fresh_label("return");
         self.output.push_str(&self.format.function_label(name));
         self.output.push_str("  push rbp\n  mov rbp, rsp\n");
@@ -82,11 +92,17 @@ impl Generator {
                 .locals
                 .get(index)
                 .ok_or_else(|| CodegenError::new("missing parameter local"))?;
-            let register =
-                self.abi.arg_registers.get(index).ok_or_else(|| {
-                    CodegenError::new("more than six parameters are not supported")
-                })?;
-            self.output.push_str(&format!("  mov rax, {register}\n"));
+            let source = match self.abi.arg_registers.get(index) {
+                Some(register) => (*register).to_owned(),
+                None => {
+                    let stack_index = (index - self.abi.reg_arg_count()) as i32;
+                    format!(
+                        "QWORD PTR [rbp+{}]",
+                        16 + self.abi.shadow_bytes + 8 * stack_index
+                    )
+                }
+            };
+            self.output.push_str(&format!("  mov rax, {source}\n"));
             let address = format!("[rbp-{}]", slots[&local.name]);
             emit_store(&mut self.output, &address, &local.ty);
         }

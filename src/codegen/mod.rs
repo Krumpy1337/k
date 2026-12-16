@@ -70,7 +70,7 @@ pub fn emit_typed_for_target(
     };
     let mut generator = Generator {
         output: String::from(format.header),
-        rodata: String::new(),
+        data: String::new(),
         label: 0,
         struct_sizes: program
             .structs
@@ -84,24 +84,19 @@ pub fn emit_typed_for_target(
     for (name, function) in &program.functions {
         generator.function(name, function)?;
     }
-    if let Some(entry_stub) = format.entry_stub {
-        if program.functions.iter().any(|(name, _)| name == "main") {
-            generator.output.push_str(entry_stub);
-        }
-    }
-    if generator.rodata.is_empty() {
+    if generator.data.is_empty() {
         Ok(generator.output)
     } else {
         Ok(format!(
             "{}\n{}\n{}",
-            generator.output, format.rodata_section, generator.rodata
+            generator.output, format.data_section, generator.data
         ))
     }
 }
 
 struct Generator {
     output: String,
-    rodata: String,
+    data: String,
     label: usize,
     struct_sizes: BTreeMap<String, i64>,
     target: Target,
