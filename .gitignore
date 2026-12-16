@@ -1,4 +1,40 @@
+# Build & release artifacts
 /target/
-*.vsix
-/runtime/build/
 /dist/
+/build/
+*.exe
+*.elf
+*.bin
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.pdb
+*.s
+*.asm
+*.msi
+*.wixobj
+*.cab
+*.tar.gz
+*.zip
+*.vsix
+
+# Secrets & local environment
+.env
+.env.*
+
+# Editor, IDE & OS metadata
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+*~
+*.bak
+*.tmp
+*.log
