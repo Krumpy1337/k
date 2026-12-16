@@ -1,18 +1,28 @@
 #include <stdio.h>
 
-#define GREETING "Hello from C compiled via kc -> k -> ELF64!"
+#define GREETING "Hello from C via kc -> k -> ELF64!"
 
-int add(int a, int b) {
-    int sum = a + b;
-    return sum;
+struct Pair {
+    int a;
+    int b;
+}
+
+int sum_pair(struct Pair* p) {
+    return p->a + p->b;
 }
 
 int main() {
     puts(GREETING);
-    int i = 0;
-    while (i < 3) {
-        puts("  tick from C!");
-        i++;
+    struct Pair pt;
+    pt.a = 19;
+    pt.b = 23;
+    printf("pair sum = ");
+    print_int(sum_pair(&pt));
+    putchar(10);
+    for (int i = 0; i < 3; i++) {
+        printf("  loop ");
+        print_int(i);
+        putchar(10);
     }
-    return add(0, 0);
+    return 0;
 }
