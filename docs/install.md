@@ -5,12 +5,16 @@ K ships as two packages:
 - **Linux:** `k-<version>-x86_64-linux.tar.gz`. It contains `bin/k`, `bin/k-build`, `lib/libk_rt.a`, `install.sh` and `uninstall.sh`.
 - **Windows:** `k-<version>-x64.msi`. It is a per-user installer for `k.exe`, `k-build.cmd` and `lib\k_rt_win.o`.
 
-`k` compiles K source to GAS Intel assembly (`.s`) and does nothing else. `k-build` runs `k`, then assembles and links the result into an executable.
+`k build` compiles K source **directly into a runnable Linux ELF64 or Windows PE32+ executable** with zero external tools (no `as`, `ld`, `gcc`, or `mingw` required).
+
+`k compile` emits GAS Intel assembly (`.s`) for inspection, KrumpyOS kernel builds, or linking with `k-build`.
 
 ## Requirements
 
-- **Linux x86-64:** GNU `as` and `ld` from binutils. For example, run `apt install binutils` or `dnf install binutils`.
-- **Windows x64:** the mingw-w64 `as` and `gcc` on `PATH`. `k-build.cmd` looks for `x86_64-w64-mingw32-as` and `x86_64-w64-mingw32-gcc` first. If those are missing, it uses plain `as` and `gcc`, which are the names MSYS2 and WinLibs use.
+- **Direct native builds (`k build`):** **None.** `k` / `k.exe` is completely self-contained.
+- **Optional assembly/linker path (`k-build`):**
+  - **Linux x86-64:** GNU `as` and `ld` from binutils (`apt install binutils` / `dnf install binutils`).
+  - **Windows x64:** mingw-w64 `as` and `gcc` on `PATH` (only needed for `k-build.cmd`, not `k build`).
 
 ## Install on Linux
 
@@ -64,14 +68,25 @@ To uninstall, use **Settings > Apps**, or run `msiexec /x k-<version>-x64.msi`. 
 
 ## Build a program
 
+Direct native build (recommended — zero external dependencies):
+
 ```sh
-k-build hello.k -o hello
+# Linux
+k build hello.k -o hello x86_64-unknown-linux-gnu
 ./hello
 ```
 
-```bat
-k-build hello.k -o hello.exe
-hello.exe
+```powershell
+# Windows
+k build hello.k -o hello.exe x86_64-windows
+.\hello.exe
+```
+
+Or via the external assembler/linker wrapper (`k-build`):
+
+```sh
+k-build hello.k -o hello
+./hello
 ```
 
 `k-build` runs `k compile`, then assembles and links in a temporary folder and deletes that folder when it finishes:

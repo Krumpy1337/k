@@ -1,118 +1,108 @@
 # K
 
-K is a small, low-level programming language inspired by C and implemented
-initially in Rust. The project is intended to become self-compiling: the K
-compiler will be rebuilt in K, bundled with KrumpyOS, and used there to build
-K programs and packages from source.
+K is a small, standalone, self-hosted systems programming language designed alongside [KrumpyOS](https://github.com/CommanderCortex/KrumpyOS).
 
-This repository is at **stage 2 bootstrap**. The Rust implementation can lex, parse, check,
-and emit x86-64 assembly for a small, intentionally conservative subset of K.
-The first fixed-width primitive type names (`u8`, `u16`, `u32`, `u64`, `i32`,
-`i64`, and `bool`) are now recognized and carried through semantic analysis
-and IR layout. Their final arithmetic and assembly-width behavior is still
-being implemented.
-The backend is freestanding-friendly assembly: it does not link a runtime or
-depend on libc, but it currently targets the System V calling convention.
+The K compiler is written in **26 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, and emits **native Linux x86-64 ELF64 and Windows x86-64 PE32+ (`.exe`) executables directly** — with **zero external assembler, linker, libc, or Rust dependencies**.
 
-## Try it
+## Quick start
 
-```text
-cargo test
-cargo run -- lex examples/hello.k
-cargo run -- parse examples/hello.k
-cargo run -- check examples/hello.k
-cargo run -- emit examples/hello.k
-cargo run -- compile examples/hello.k target/hello.s
-cargo run -- compile examples/hello.k target/hello.s x86_64-krumpyos
-cargo run -- compile examples/serial_port.k target/serial_port.s x86_64-krumpyos
+Download the latest release from [GitHub Releases](https://github.com/Krumpy1337/k/releases/latest):
+
+- **Windows:** run `k-0.1.0-x64.msi` (per-user install to `%LOCALAPPDATA%\Programs\K\bin`, automatically adds `k` to your user `PATH`).
+- **Linux:** extract `k-0.1.0-x86_64-linux.tar.gz` and run `./install.sh` (installs to `~/.local/bin` and updates `PATH`).
+
+Build and run a K program directly (no `gcc`, `as`, `ld`, or `mingw` needed):
+
+```sh
+# Linux (emits static ELF64 directly)
+k build examples/hello.k -o hello x86_64-unknown-linux-gnu
+./hello
 ```
 
-The command-line tool currently exposes one diagnostic command:
+```powershell
+# Windows (emits standalone PE32+ .exe directly)
+k build examples\hello.k -o hello.exe x86_64-windows
+.\hello.exe
+```
+
+See [docs/install.md](docs/install.md) for full install, uninstall, and cross-compilation details.
+
+## CLI commands
 
 ```text
 k lex <file.k>
-k parse <file.k>
-k check <file.k>
-k emit <file.k>
-k compile <input.k> <output.s>
+k check <sources...>
+k build <sources...> -o <output-exe> [target]
+k compile <sources...> -o <output.s> [target]
 ```
 
-Target names are explicit at the compile boundary. The implemented targets
-currently share the x86-64 backend:
+Supported targets:
 
-- `x86_64-unknown-linux-gnu` (default)
-- `x86_64-krumpyos`
+- `x86_64-unknown-linux-gnu` (`linux-x86_64`, default) — System V AMD64 ABI, direct static ELF64 or `.s` assembly
+- `x86_64-windows` (`windows-x86_64`) — Microsoft x64 ABI, direct standalone PE32+ `.exe` (`kernel32.dll`-only) or `.s` assembly
+- `x86_64-krumpyos` (`krumpyos-x86_64`) — freestanding kernel target with hardware intrinsics (`inb`/`outb`, `cli`/`sti`/`hlt`/`pause`, CR0–CR4, `lidt`/`sidt`/`invlpg`, `rdmsr`/`wrmsr`)
+- `aarch64-krumpyos` — reserved (fails explicitly until ARM64 backend is implemented)
 
-`aarch64-krumpyos` is reserved for the upcoming ARM64 backend and fails
-explicitly until that backend and its ABI are implemented.
+## Self-hosting & rebuilding K
 
-## Design direction
+With `k` installed (or using `dist/k` / `dist/k.exe`), K rebuilds itself from scratch and verifies the byte-for-byte Stage 2 == Stage 3 fixpoint with zero external tools:
 
-- Explicit integer and pointer types; no hidden allocations.
-- Predictable data layout and calling conventions.
-- Fixed-width primitive type names are being introduced before `int` and
-  `char` are stabilized.
-- A small grammar that is easy to implement without a large runtime.
-- Diagnostics with byte spans from the beginning.
-- A freestanding-friendly compiler core, separated from the host command line.
-- Bootstrapping in small, auditable stages rather than a one-shot rewrite.
+```powershell
+# Windows (PowerShell)
+.\scripts\build-selfhost.ps1
+```
 
-The syntax and guarantees are provisional until marked stable. See [the language notes](docs/language.md) and [the bootstrap plan](docs/bootstrap.md).
+```sh
+# Linux (builds Stage 2 == Stage 3 ELF64, Windows PE32+ k.exe, tarball & MSI)
+./scripts/build-release.sh 0.1.0
+```
 
-Rust is currently a temporary bootstrap and recovery compiler. The project
-will remove it only after two reproducible releases have been built by K.
+The original Rust bootstrap compiler and `k lint` static analyzer have been split out into a separate sibling repository (`k-bootstrap`) for cold-start recovery and linting until `k lint` is ported into K itself.
 
-## System role
+## Benchmarks (K v0.1.0 vs C)
 
-K and KrumpyOS are separate repositories with one coordinated product path:
+Measured head-to-head against GCC on Linux (`x86_64`, 16-core Arch) and Visual Studio 2022 MSVC on Windows (`x86_64`):
 
-1. The Rust reference compiler cross-compiles the K kernel and early programs.
-2. The K-written compiler reaches feature parity and reproducibly compiles
-   itself.
-3. KrumpyOS gains user-mode execution, filesystems, process isolation, and the
-   system-call ABI needed to run the compiler as an ordinary user program.
-4. The K compiler, runtime, standard library, editor, shell, documentation
-   tools, and `kpkg` are bundled in development and full installations.
-5. `kpkg` installs trusted precompiled artifacts by default and can explicitly
-   fetch and compile K source from configured repositories.
+### Compile speed scaling (~9,100 lines / 1,000 functions)
+| Platform | K (`k build`) | C (`-O0` / `/Od`) | C (`-O2` / `/O2`) | K speedup |
+| :--- | :---: | :---: | :---: | :--- |
+| **Linux** | **67.45 ms** (~135k LOC/s) | 1,179.82 ms | 4,851.86 ms | **17.5× vs `-O0`, 71.9× vs `-O2`** |
+| **Windows** | **31.27 ms** (~291k LOC/s) | 123.48 ms | 289.20 ms | **4.0× vs `/Od`, 9.2× vs `/O2`** |
 
-The compiler is not part of the kernel or init system. In the finished system
-it runs in user space under the same permissions, process, filesystem, and
-package-management rules as other development tools.
+### Standalone Hello World binary size & startup
+| Platform | K (standalone) | C (min dynamic) | C (min static) | K run time |
+| :--- | :---: | :---: | :---: | :---: |
+| **Linux** | **8,207 B** | 14,472 B (`gcc -Os -s`) | 772,200 B (`-static`) | **0.337 ms** (2.5× faster than GCC) |
+| **Windows** | **3,072 B** | 9,728 B (`MSVC /O1 /Os /MD`) | 111,104 B (`/MT`) | **5.48 ms** (~15% faster than MSVC) |
+
+### Hot-loop throughput (4 MB buffer, 20M byte read/write ops)
+| Platform | K (`k build`) | C (`-O0` / `/Od`) | C (`-O2` / `/O2`) |
+| :--- | :---: | :---: | :---: |
+| **Linux** | 301.68 ms | 132.41 ms | **13.21 ms** |
+| **Windows** | 91.83 ms | 49.20 ms | **16.82 ms** |
+
+*(K's single-pass stack-based backend prioritizes compile speed, simplicity, and tiny standalone binaries; register allocation for hot locals is planned next.)*
+
+## Design & Power of 10 rules
+
+The self-hosted compiler in `compiler/` is engineered under NASA's Power of 10 rules:
+
+- **Flat, acyclic control flow:** zero recursion (iterative Pratt parser, iterative worklist sema & codegen), block nesting depth ≤ 3.
+- **Bounded loops:** every `while` is a fuel loop with an explicit upper bound and exhaustion handler.
+- **No post-init heap allocation:** one upfront `k_rt_reserve` arena in `main`; all tables and stacks are caller-owned fixed slices.
+- **Small single-responsibility functions:** every function body is ≤ 60 lines across 26 focused modules.
+- **Explicit types & checked returns:** fixed-width integers (`u8`–`u64`, `i32`, `i64`), `bool`, `char`, `void`, structs, pointers, `volatile`, and explicit casts.
+
+See [docs/lint.md](docs/lint.md) for the exact rules enforced on `compiler/`.
 
 ## Repository map
 
-- `src/lexer.rs`: source spans, tokens, and the first executable language rules.
-- `src/parser.rs`: recursive-descent parser and source-spanned AST.
-- `src/sema.rs`: name resolution and initial type checking.
-- `src/codegen.rs`: initial x86-64 System V assembly backend.
-- The current bootstrap subset includes mutable assignment and character literals,
-  which are prerequisites for representing compiler state.
-- Pointers, dereference, and indexing are available as explicit zero-cost
-  operations, and code generation now passes through a typed IR boundary.
-- The IR records typed locals and basic blocks with explicit constants,
-  loads/stores, arithmetic, calls, branches, jumps, and returns. The native
-  backend consumes this IR rather than walking the parser AST.
-- IR lowering now folds constant instruction sequences and removes unreachable
-  basic blocks before assembly emission.
-- K now supports `void`, string literals as zero-terminated `char*` data, and
-  pointee-aware pointer indexing.
-- `src/driver.rs` provides a filesystem-independent source-to-assembly API;
-  `k compile` is the host file-to-artifact interface.
-- `src/lib.rs`: compiler-library boundary and future pipeline stages.
-- `src/main.rs`: host-side command-line interface.
-- `linker/x86_64-krumpyos.ld`: kernel ELF layout and boot-stub entry contract.
-- `compiler/lexer.k`: first K-written compiler component, with complete
-  identifier and decimal-integer spans in a caller-owned-buffer scanner.
-- `compiler/hello.k`: minimal K program using the freestanding `print`
-  intrinsic.
-- `editors/vscode/`: TextMate syntax grammar and VS Code language metadata.
-- `.gitattributes`: GitHub Linguist language classification for `.k` files.
-- `docs/language.md`: current language contract and open decisions.
-- `docs/bootstrap.md`: route from Rust implementation to self-hosting.
-- `docs/self-hosting.md`: reproducibility gates and the route to running the
-  compiler inside KrumpyOS.
-- `scripts/`: reproducible bootstrap and source-manifest checks.
-- `examples/hello.k`: a tiny source fixture used by the documentation.
-- `examples/serial_port.k`: a freestanding I/O-port smoke test (`outb`/`inb`)
-  for the `x86_64-krumpyos` kernel-facing target.
+- `compiler/` — 26-module self-hosted K compiler (lexer, iterative parser, semantic analyzer, `.s` assembly backend, direct x86-64 machine-code encoder, embedded Linux & Windows runtimes, ELF64 & PE32+ writers, driver, and CLI).
+- `runtime/` — standalone Linux (`k_rt.S`) and Windows (`k_rt.c`) runtimes for `.s` assembly builds via `k-build`.
+- `packaging/` — Linux `install.sh` / `uninstall.sh`, `k-build` wrappers, and Windows WiX MSI definition (`k.wxs`).
+- `scripts/` — self-hosting (`build-selfhost.ps1`, `build-release.sh`), packaging (`package.sh`), conformance, and differential test scripts.
+- `tests/` — K conformance fixtures (`tests/k/`) and packaging tests (`tests/packaging/`).
+- `editors/vscode/` — VS Code TextMate syntax grammar and language metadata for `.k` and K assembly.
+- `linker/x86_64-krumpyos.ld` — KrumpyOS kernel ELF layout contract.
+- `docs/` — [language](docs/language.md), [architecture](docs/architecture.md), [install](docs/install.md), [lint](docs/lint.md), [bootstrap](docs/bootstrap.md), and [self-hosting](docs/self-hosting.md).
+- `examples/` — `hello.k` and freestanding `serial_port.k` (`x86_64-krumpyos`).

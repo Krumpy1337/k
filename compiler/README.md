@@ -1,83 +1,35 @@
-# K-written compiler
+# Self-Hosted K Compiler (`compiler/`)
 
-This directory contains the compiler implementation that will eventually
-replace the Rust host and run as a normal user-space program inside KrumpyOS.
+This directory contains the complete, standalone, self-hosted K compiler — 26 modular `.k` files listed in `compiler/sources.txt`.
 
-## Bootstrap policy
+## Architecture
 
-Rust remains the trusted recovery compiler until K has produced two
-reproducible self-hosted releases. It is not the long-term implementation.
-The Rust compiler must continue to compile every file in this directory so a
-broken K bootstrap can be recovered without circular dependencies.
+Every module follows NASA's Power of 10 rules (≤60 lines per function, zero call-graph cycles / zero recursion, block nesting depth ≤3, bounded fuel loops, single upfront `k_rt_reserve` arena in `main`, no discarded non-void return values, and zero double pointers):
 
-## Current contents
+- **Core & I/O:** `limits.k`, `arena.k`, `io.k`, `lexer.k`
+- **Types & AST:** `types.k`, `ast.k` (flat Structure-of-Arrays tables)
+- **Iterative Parser (zero recursion):** `parser_core.k`, `parser_expr.k` (explicit-stack Pratt parser), `parser_stmt.k` (explicit block-frame stack), `parser_decl.k`
+- **Iterative Semantic Analysis:** `sema_layout.k` (struct layout & locals), `sema_check.k` (explicit worklist type checker)
+- **x86-64 Assembly Backend (`k compile`):** `codegen_abi.k`, `codegen_expr.k`, `codegen_stmt.k` (System V, KrumpyOS, and Win64 ABI)
+- **Direct x86-64 Machine-Code Backend (`k build`):**
+  - `x64_buf.k`, `x64_enc.k` — byte buffer, fixup patcher, peephole `push/pop` elimination, compact encodings
+  - `x64_emit_expr.k`, `x64_emit_stmt.k` — iterative x86-64 instruction emitters
+  - `x64_rt_linux.k`, `fmt_elf.k` — embedded Linux raw-syscall runtime + static ELF64 writer
+  - `x64_rt_win.k`, `fmt_pe.k` — embedded Windows `kernel32.dll` IAT runtime + PE32+ `.exe` writer
+- **Driver & CLI:** `driver.k`, `cli.k`, `main.k`
 
-- `lexer.k`: allocation-free source scanning into caller-owned `Token` records,
-  including complete identifiers, decimal literals, keyword classification,
-  whitespace skipping, and `//` comment skipping. It also exposes the
-  stateful `Lexer`/`next_token` token-stream interface.
-- `parser.k`: an allocation-free recursive-descent parser built on the same
-  token-stream model. It recognizes structs, function signatures, blocks,
-  declarations, control flow, and expression-shaped token sequences. It also
-  exposes source slices and caller-owned program/function AST records, plus a
-  fixed-capacity expression arena for nested expression nodes and a
-  fixed-capacity statement arena for function bodies.
-- `parser.k` also includes the first semantic boundary: caller-owned symbols,
-  duplicate declaration checks, name resolution, expression-tree validation,
-  statement traversal, inferred primitive/pointer types, return checking,
-  assignment compatibility, condition validation, and caller-owned function
-  and struct signature tables for calls and field access. Calls retain a
-  caller-owned linked argument arena and validate every argument's type.
-  The initial typed IR boundary adds caller-owned instruction and function
-  ranges, lowering constants, names, unary/binary expressions, calls, lets,
-  assignments, returns, and expression statements with explicit capacity
-  errors. Basic-block storage now lowers nested blocks, `if`, and `while`
-  into explicit branch and jump records. `ir_validate` checks stored ranges,
-  block identities, branch/jump targets, instruction kinds, and call/return
-  metadata before a future K backend consumes the IR.
-- `hello.k`: executable smoke test using the freestanding Linux `print`
-  intrinsic.
-- `backend.k`: the first caller-owned x86-64 assembly output boundary. It
-  emits deterministic headers, function labels, prologues, and a return-zero
-  epilogue without allocation or hidden global state. Its instruction and
-  block traversal dispatches unary negate, arithmetic, returns, and resolved
-  local stack-slot loads/stores, while rejecting unsupported instruction kinds
-  and invalid ranges explicitly. Integer formatting and typed local stack-slot
-  emitters use caller-owned scratch storage; calls and AArch64 remain
-  unsupported.
-- `sources.txt`: deterministic list of K compiler sources checked by the
-  bootstrap scripts. It includes the lexer, parser, and hello-world smoke
-  test.
+## Rebuilding itself
 
-The Rust frontend now recognizes the fixed-width primitive type names `u8`,
-`u16`, `u32`, `u64`, `i32`, `i64`, and `bool`. The K-written frontend must
-adopt them only after their arithmetic, conversion, and backend-width rules
-are covered by conformance tests.
+From the repository root, with `k` installed (or `dist/k` / `dist/k.exe` present):
 
-From the repository root, run `scripts/bootstrap.sh` on Linux or
-`scripts/bootstrap.ps1` on Windows with WSL. `scripts/check-bootstrap.sh`
-checks every source in the manifest and runs the Rust reference tests.
-Windows users can run the equivalent `scripts/check-bootstrap.ps1`.
+```powershell
+# Windows: Stage 1 -> Stage 2 -> Stage 3 byte-identical PE32+ fixpoint
+.\scripts\build-selfhost.ps1
+```
 
-## Required path to self-hosting
+```sh
+# Linux: Stage 2 == Stage 3 ELF64 fixpoint + Windows PE32+ k.exe + installers
+./scripts/build-release.sh 0.1.0
+```
 
-The K compiler must grow in this order:
-
-1. Complete the K lexer and parser against the Rust conformance fixtures.
-2. Add a K semantic checker and symbol tables.
-3. Add K typed IR lowering and the x86-64 backend.
-4. Add a K compiler driver that can compile the compiler sources.
-5. Produce two reproducible K-built releases matching the Rust reference.
-6. Cross-compile the K compiler for the KrumpyOS user-space ABI.
-7. Compile programs and locked source packages from inside KrumpyOS.
-8. Rebuild the compiler natively and compare normalized artifacts.
-
-The finished compiler is bundled with developer and full KrumpyOS profiles and
-can be installed in other profiles through `kpkg`. It must not run in the
-kernel, act as PID 1, fetch untrusted source itself, or install files directly
-into system locations. `kpkg` owns repository trust and installation; the
-compiler consumes local source and emits build artifacts.
-
-See [`docs/self-hosting.md`](../docs/self-hosting.md) for the gates and
-commands for each stage. Only after the final reproducibility gate may the
-Rust implementation be removed.
+For cold-start bootstrap from Rust or running `k lint` on `compiler/*.k`, see the sibling `k-bootstrap` repository.
