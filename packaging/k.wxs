@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  Per-user MSI for K. Build with:
-    wixl -a x64 -D Version=1.2.3 -D KExe=k.exe -D KBuildCmd=k-build.cmd -D RtObj=k_rt_win.o -o k.msi k.wxs
-  Package has no Platform attribute: wixl has no such property and ignores it with a
-  GLib-CRITICAL warning; -a x64 sets the x64 template instead.
--->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="K" Language="1033" Version="$(var.Version)" Manufacturer="K project"
-           UpgradeCode="5B0E6C1A-3F2D-4E8B-9A71-2C4D6E8F0A13">
-    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser"
-             Description="K compiler $(var.Version)" Comments="Per-user install of the K compiler" />
+  <Product Id="*"
+           Name="K Programming Language"
+           Language="1033"
+           Version="$(var.Version)"
+           Manufacturer="K Project"
+           UpgradeCode="b4e38d62-6c7f-4a1d-9c52-8e1a4f7b2d90">
+    <Package InstallerVersion="405"
+             Compressed="yes"
+             InstallScope="perUser"
+             Platform="x64"
+             Description="Self-hosted K compiler (standalone PE32+/ELF64 native toolchain)" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of K is already installed." />
     <Media Id="1" Cabinet="k.cab" EmbedCab="yes" />
 
@@ -17,25 +18,13 @@
       <Directory Id="LocalAppDataFolder">
         <Directory Id="ProgramsDir" Name="Programs">
           <Directory Id="INSTALLDIR" Name="K">
-            <Component Id="InstallDir" Guid="3C8E1B57-92D4-4A6F-B0E3-6D1F9A2C7E48">
-              <RegistryValue Root="HKCU" Key="Software\K" Name="installdir" Type="integer" Value="1" KeyPath="yes" />
-              <RemoveFolder Id="RemoveInstallDir" On="uninstall" />
-            </Component>
             <Directory Id="BinDir" Name="bin">
-              <Component Id="Bin" Guid="7D2A4C91-6B3E-4F05-8C1D-9E2F3A4B5C61">
-                <RegistryValue Root="HKCU" Key="Software\K" Name="bin" Type="integer" Value="1" KeyPath="yes" />
-                <File Id="KExe" Name="k.exe" Source="$(var.KExe)" />
-                <File Id="KBuildCmd" Name="k-build.cmd" Source="$(var.KBuildCmd)" />
-                <!-- wixl 0.106 inverts Permanent; "yes" emits =-PATH so uninstall removes it. -->
-                <Environment Id="UserPath" Name="PATH" Value="[BinDir]" Action="set" Part="last" System="no" Permanent="yes" />
-                <RemoveFolder Id="RemoveBinDir" On="uninstall" />
+              <Component Id="Compiler" Guid="6e81a7c4-2d1b-4c9e-a530-9f4e21b87d11" Win64="yes">
+                <File Id="KExe" Name="k.exe" Source="$(var.KExe)" KeyPath="yes" />
               </Component>
-            </Directory>
-            <Directory Id="LibDir" Name="lib">
-              <Component Id="Lib" Guid="A41F8E27-0C5B-4D69-B3E8-1F7A2D6C9B04">
-                <RegistryValue Root="HKCU" Key="Software\K" Name="lib" Type="integer" Value="1" KeyPath="yes" />
-                <File Id="RtObj" Name="k_rt_win.o" Source="$(var.RtObj)" />
-                <RemoveFolder Id="RemoveLibDir" On="uninstall" />
+              <Component Id="UserPath" Guid="93c2b8f0-5a41-4e7c-8d19-2b7a6c0f4e83" Win64="yes">
+                <RegistryValue Root="HKCU" Key="Software\K" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+                <Environment Id="KPathEntry" Name="PATH" Value="[BinDir]" Permanent="no" Part="last" Action="set" System="no" />
               </Component>
             </Directory>
           </Directory>
@@ -43,10 +32,9 @@
       </Directory>
     </Directory>
 
-    <Feature Id="Main" Level="1">
-      <ComponentRef Id="Bin" />
-      <ComponentRef Id="Lib" />
-      <ComponentRef Id="InstallDir" />
+    <Feature Id="Main" Title="K Compiler" Level="1">
+      <ComponentRef Id="Compiler" />
+      <ComponentRef Id="UserPath" />
     </Feature>
   </Product>
 </Wix>

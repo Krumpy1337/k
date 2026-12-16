@@ -67,6 +67,9 @@ void x_pop_r(struct X64* x, int reg) {
 }
 
 void x_mov_rr(struct X64* x, int dst, int src) {
+    if (dst == src) {
+        return;
+    }
     x_rex(x, 1, src, dst);
     x_u8(x, 137);
     x_u8(x, 192 + ((src & 7) * 8) + (dst & 7));
@@ -100,6 +103,12 @@ void x_mov_ri64(struct X64* x, int reg, int imm) {
 }
 
 void x_mov_ri32(struct X64* x, int reg, int imm) {
+    if (imm == 0) {
+        x_rex_opt(x, reg, reg);
+        x_u8(x, 49);
+        x_u8(x, 192 + ((reg & 7) * 8) + (reg & 7));
+        return;
+    }
     if (reg >= 8) {
         x_u8(x, 65);
     }
@@ -149,7 +158,28 @@ void x_sub_ri32(struct X64* x, int reg, int imm) {
     x_u32(x, imm);
 }
 
+void x_shl_ri8(struct X64* x, int reg, int count) {
+    x_rex(x, 1, 0, reg);
+    x_u8(x, 193);
+    x_u8(x, 224 + (reg & 7));
+    x_u8(x, count & 63);
+}
+
 void x_imul_ri32(struct X64* x, int reg, int imm) {
+    if (imm == 1) { return; }
+    if (imm == 2) { x_alu_rr(x, 1, reg, reg); return; }
+    if (imm == 4) { x_shl_ri8(x, reg, 2); return; }
+    if (imm == 8) { x_shl_ri8(x, reg, 3); return; }
+    if (imm == 16) { x_shl_ri8(x, reg, 4); return; }
+    if (imm >= -128) {
+        if (imm <= 127) {
+            x_rex(x, 1, reg, reg);
+            x_u8(x, 107);
+            x_u8(x, 192 + ((reg & 7) * 8) + (reg & 7));
+            x_u8(x, imm & 255);
+            return;
+        }
+    }
     x_rex(x, 1, reg, reg);
     x_u8(x, 105);
     x_u8(x, 192 + ((reg & 7) * 8) + (reg & 7));

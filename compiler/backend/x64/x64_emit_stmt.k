@@ -18,14 +18,35 @@ void x_emit_jz(struct X64* x, int lbl) {
 }
 
 void x_emit_assign(struct X64* x, int lhs, int rhs) {
+    let ast = x.ast;
+    let lk = (int)ast.expr_kind[lhs];
+    if (lk == 5) {
+        x_emit_expr(x, rhs, 0);
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+        let lid = (int)ast.expr_a[lhs];
+        let ty = (int)ast.local_type[lid];
+        x_mov_rbp_store(x, ast_type_size(ast, ty), 0 - (int)ast.local_offset[lid]);
+        return;
+    }
     let sc = x_reg_scratch(x.target);
+    if (lk == 13) {
+        x_emit_expr(x, rhs, 0);
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+        let gid = (int)ast.expr_a[lhs];
+        x_lea_rip(x, sc, 6, 4096 + (int)ast.global_offset[gid]);
+        let gty = (int)ast.global_type[gid];
+        x_mov_mem_store(x, ast_type_size(ast, gty), sc);
+        return;
+    }
     x_emit_expr(x, lhs, 1);
     x_emit_expr(x, rhs, 0);
     x_pop_r(x, 0);
     x_pop_r(x, sc);
     x.stack_depth = x.stack_depth - 2;
-    let ty = (int)x.ast.expr_type[lhs];
-    x_mov_mem_store(x, ast_type_size(x.ast, ty), sc);
+    let ty = (int)ast.expr_type[lhs];
+    x_mov_mem_store(x, ast_type_size(ast, ty), sc);
 }
 
 void x_emit_if(struct X64* x, int sid) {

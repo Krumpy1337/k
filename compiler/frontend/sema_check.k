@@ -52,11 +52,46 @@ void sema_visit_expr(struct Sema* s, int id) {
     }
 }
 
+void sema_fold_bin_const(struct Ast* ast, int id, int op, int lv, int rv) {
+    let res = 0;
+    let ok = 0;
+    if (op == 22) { res = lv + rv; ok = 1; }
+    if (op == 23) { res = lv - rv; ok = 1; }
+    if (op == 24) { res = lv * rv; ok = 1; }
+    if (op == 33) { res = lv & rv; ok = 1; }
+    if (op == 34) { res = lv | rv; ok = 1; }
+    if (op == 35) { res = lv ^ rv; ok = 1; }
+    if (op == 37) { res = lv << rv; ok = 1; }
+    if (ok == 0) {
+        return;
+    }
+    ast.expr_kind[id] = (u64)1;
+    ast.expr_a[id] = (u64)res;
+    ast.expr_type[id] = (u64)ty_int();
+}
+
+void sema_try_fold_bin(struct Ast* ast, int id, int op) {
+    let lid = (int)ast.expr_b[id];
+    let rid = (int)ast.expr_c[id];
+    if ((int)ast.expr_kind[lid] != 1) { return; }
+    if ((int)ast.expr_kind[rid] != 1) { return; }
+    sema_fold_bin_const(ast, id, op, (int)ast.expr_a[lid], (int)ast.expr_a[rid]);
+}
+
 void sema_finish_unary_or_bin(struct Sema* s, int id, int k) {
     let ast = s.ast;
     if (k == 6) {
         let op = (int)ast.expr_a[id];
-        let rty = (int)ast.expr_type[(int)ast.expr_b[id]];
+        let bid = (int)ast.expr_b[id];
+        let rty = (int)ast.expr_type[bid];
+        if (op == 1) {
+            if ((int)ast.expr_kind[bid] == 1) {
+                ast.expr_kind[id] = (u64)1;
+                ast.expr_a[id] = (u64)(0 - (int)ast.expr_a[bid]);
+                ast.expr_type[id] = (u64)ty_int();
+                return;
+            }
+        }
         if (op == 3) {
             ast.expr_type[id] = (u64)ty_addr_of(rty);
             return;
@@ -86,6 +121,7 @@ void sema_finish_unary_or_bin(struct Sema* s, int id, int k) {
         }
     }
     ast.expr_type[id] = (u64)lty;
+    sema_try_fold_bin(ast, id, op);
 }
 
 void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
