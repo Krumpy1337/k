@@ -111,7 +111,8 @@ bool p_is_cast_at(struct Parser* p, int at) {
     }
     if (k == 0) {
         if (at < p.end) {
-            return p_tok_is(p, at, "void");
+            if (p_tok_is(p, at, "void")) { return true; }
+            return p_tok_is(p, at, "volatile");
         }
     }
     return false;
@@ -160,10 +161,23 @@ int p_expr_want_val(struct Parser* p) {
     return p_expr_want_val_more(p, k, tok);
 }
 
+int p_parse_sizeof(struct Parser* p, int tok) {
+    p.pos = p.pos + 1;
+    let sty = p_parse_type(p);
+    if (p_expect(p, 42, "expected ')' after sizeof type") == false) {
+        return -1;
+    }
+    p_val_push(p, ast_new_expr(p.ast, 12, sty, 0, 0, tok));
+    return 0;
+}
+
 int p_expr_want_val_more(struct Parser* p, int k, int tok) {
     if (k == 0) {
         p.pos = p.pos + 1;
         if (p_kind(p) == 41) {
+            if (p_tok_is(p, tok, "sizeof")) {
+                return p_parse_sizeof(p, tok);
+            }
             p.pos = p.pos + 1;
             if (p_kind(p) == 42) {
                 p.pos = p.pos + 1;

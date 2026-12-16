@@ -7,6 +7,8 @@ struct Ast {
     u64* struct_size;
     u64* struct_align;
     u64* struct_defined;
+    u64* struct_packed;
+    u64* struct_min_align;
     int struct_len;
 
     u64* field_file;
@@ -23,6 +25,7 @@ struct Ast {
     u64* fn_param_start;
     u64* fn_param_len;
     u64* fn_is_extern;
+    u64* fn_is_interrupt;
     u64* fn_body_first;
     u64* fn_local_start;
     u64* fn_local_len;
@@ -66,6 +69,23 @@ struct Ast {
     u64* local_offset;
     u64* local_scope;
     int local_len;
+
+    u64* const_file;
+    u64* const_start;
+    u64* const_end;
+    u64* const_val;
+    int const_len;
+
+    u64* global_file;
+    u64* global_start;
+    u64* global_end;
+    u64* global_type;
+    u64* global_count;
+    u64* global_align;
+    u64* global_offset;
+    u64* global_init;
+    int global_len;
+    int bss_size;
 }
 
 void ast_init_decls(struct Ast* ast, struct Arena* arena) {
@@ -78,6 +98,8 @@ void ast_init_decls(struct Ast* ast, struct Arena* arena) {
     ast.struct_size = arena_words(arena, sc);
     ast.struct_align = arena_words(arena, sc);
     ast.struct_defined = arena_words(arena, sc);
+    ast.struct_packed = arena_words(arena, sc);
+    ast.struct_min_align = arena_words(arena, sc);
     ast.struct_len = 0;
 
     let fc = limit_fields();
@@ -98,6 +120,7 @@ void ast_init_fns(struct Ast* ast, struct Arena* arena) {
     ast.fn_param_start = arena_words(arena, fnc);
     ast.fn_param_len = arena_words(arena, fnc);
     ast.fn_is_extern = arena_words(arena, fnc);
+    ast.fn_is_interrupt = arena_words(arena, fnc);
     ast.fn_body_first = arena_words(arena, fnc);
     ast.fn_local_start = arena_words(arena, fnc);
     ast.fn_local_len = arena_words(arena, fnc);
@@ -136,10 +159,32 @@ void ast_init_bodies(struct Ast* ast, struct Arena* arena) {
     ast.expr_len = 0;
 }
 
+void ast_init_static(struct Ast* ast, struct Arena* arena) {
+    let cc = limit_consts();
+    ast.const_file = arena_words(arena, cc);
+    ast.const_start = arena_words(arena, cc);
+    ast.const_end = arena_words(arena, cc);
+    ast.const_val = arena_words(arena, cc);
+    ast.const_len = 0;
+
+    let gc = limit_globals();
+    ast.global_file = arena_words(arena, gc);
+    ast.global_start = arena_words(arena, gc);
+    ast.global_end = arena_words(arena, gc);
+    ast.global_type = arena_words(arena, gc);
+    ast.global_count = arena_words(arena, gc);
+    ast.global_align = arena_words(arena, gc);
+    ast.global_offset = arena_words(arena, gc);
+    ast.global_init = arena_words(arena, gc);
+    ast.global_len = 0;
+    ast.bss_size = 0;
+}
+
 void ast_init(struct Ast* ast, struct Arena* arena) {
     ast_init_decls(ast, arena);
     ast_init_fns(ast, arena);
     ast_init_bodies(ast, arena);
+    ast_init_static(ast, arena);
 
     let ac = limit_args();
     ast.arg_expr = arena_words(arena, ac);

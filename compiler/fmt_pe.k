@@ -157,7 +157,8 @@ void fmt_emit_pe64(struct X64* x, struct Out* out) {
     let rdata_vsz = ro_aligned + 80 + 80 + 40 + 16 + pe_hn_offset(9);
     let rdata_rsz = align_up(rdata_vsz, 512);
     let data_rva = align_up(rdata_rva + rdata_vsz, 4096);
-    let img_sz = data_rva + 4096;
+    let data_vsz = 4096 + align_up(x.ast.bss_size, 4096);
+    let img_sz = data_rva + data_vsz;
 
     x_patch_all(x, text_rva, rdata_rva, data_rva, iat_rva);
 
@@ -165,7 +166,7 @@ void fmt_emit_pe64(struct X64* x, struct Out* out) {
     pe_emit_opt_hdr(out, text_rva + x.entry_off, text_rsz, img_sz, idt_rva, iat_rva);
     pe_emit_sec_hdr(out, ".text", text_vsz, text_rva, text_rsz, 512, 1610612768);
     pe_emit_sec_hdr(out, ".rdata", rdata_vsz, rdata_rva, rdata_rsz, 512 + text_rsz, 1073741888);
-    pe_emit_sec_hdr(out, ".data", 4096, data_rva, 512, 512 + text_rsz + rdata_rsz, -1073741760);
+    pe_emit_sec_hdr(out, ".data", data_vsz, data_rva, 512, 512 + text_rsz + rdata_rsz, -1073741760);
 
     out_zeros(out, 512 - out.len);
     out_copy_bytes(out, x.code, x.code_len);

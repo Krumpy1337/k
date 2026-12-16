@@ -196,28 +196,89 @@ void cg_emit_fn_body(struct Codegen* cg, int fid) {
     fail_steps("cg fn body", limit_stmts());
 }
 
+void cg_emit_isr_prologue(struct Codegen* cg, int frame) {
+    out_text(cg.out, "  push rax\n  push rcx\n  push rdx\n  push rbx\n  push rbp\n");
+    out_text(cg.out, "  push rsi\n  push rdi\n  push r8\n  push r9\n  push r10\n");
+    out_text(cg.out, "  push r11\n  push r12\n  push r13\n  push r14\n  push r15\n");
+    out_text(cg.out, "  mov rbp, rsp\n");
+    if (frame != 0) {
+        out_text(cg.out, "  sub rsp, ");
+        out_decimal(cg.out, frame);
+        out_text(cg.out, "\n");
+    }
+}
+
+void cg_emit_isr_epilogue(struct Codegen* cg) {
+    out_text(cg.out, "  mov rsp, rbp\n");
+    out_text(cg.out, "  pop r15\n  pop r14\n  pop r13\n  pop r12\n  pop r11\n");
+    out_text(cg.out, "  pop r10\n  pop r9\n  pop r8\n  pop rdi\n  pop rsi\n");
+    out_text(cg.out, "  pop rbp\n  pop rbx\n  pop rdx\n  pop rcx\n  pop rax\n  iretq\n\n");
+}
+
 void cg_emit_fn(struct Codegen* cg, int fid) {
     let ast = cg.ast;
     let ff = (int)ast.fn_file[fid];
     let fs = (int)ast.fn_start[fid];
     let fe = (int)ast.fn_end[fid];
     let frame = (int)ast.fn_frame_size[fid];
+    let is_isr = (int)ast.fn_is_interrupt[fid];
     cg.return_label = cg_fresh_label(cg);
     out_text(cg.out, ".globl ");
     cg_emit_span(cg, ff, fs, fe);
     out_text(cg.out, "\n");
     cg_emit_span(cg, ff, fs, fe);
-    out_text(cg.out, ":\n  push rbp\n  mov rbp, rsp\n");
-    if (frame != 0) {
-        out_text(cg.out, "  sub rsp, ");
-        out_decimal(cg.out, frame);
-        out_text(cg.out, "\n");
+    out_text(cg.out, ":\n");
+    if (is_isr != 0) {
+        cg_emit_isr_prologue(cg, frame);
+    } else {
+        out_text(cg.out, "  push rbp\n  mov rbp, rsp\n");
+        if (frame != 0) {
+            out_text(cg.out, "  sub rsp, ");
+            out_decimal(cg.out, frame);
+            out_text(cg.out, "\n");
+        }
+        cg_spill_params(cg, fid);
     }
-    cg_spill_params(cg, fid);
     cg_emit_fn_body(cg, fid);
     out_text(cg.out, "  mov rax, 0\n");
     cg_emit_label_def(cg, cg.return_label);
-    out_text(cg.out, "  leave\n  ret\n\n");
+    if (is_isr != 0) {
+        cg_emit_isr_epilogue(cg);
+    } else {
+        out_text(cg.out, "  leave\n  ret\n\n");
+    }
+}
+
+void cg_emit_bss(struct Codegen* cg) {
+    let ast = cg.ast;
+    if (ast.global_len == 0) {
+        return;
+    }
+    out_text(cg.out, ".bss\n");
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_globals()) {
+        steps = steps + 1;
+        if (i >= ast.global_len) {
+            return;
+        }
+        let gty = (int)ast.global_type[i];
+        let al = ast_type_align(ast, gty);
+        if ((int)ast.global_align[i] > al) {
+            al = (int)ast.global_align[i];
+        }
+        out_text(cg.out, ".balign ");
+        out_decimal(cg.out, al);
+        out_text(cg.out, "\n.globl ");
+        cg_emit_span(cg, (int)ast.global_file[i], (int)ast.global_start[i], (int)ast.global_end[i]);
+        out_text(cg.out, "\n");
+        cg_emit_span(cg, (int)ast.global_file[i], (int)ast.global_start[i], (int)ast.global_end[i]);
+        out_text(cg.out, ":\n  .zero ");
+        out_decimal(cg.out, ast_type_size(ast, gty) * (int)ast.global_count[i]);
+        out_text(cg.out, "\n");
+        i = i + 1;
+    }
+    fail_steps("cg emit bss", limit_globals());
 }
 
 void cg_emit_all(struct Codegen* cg) {
@@ -229,6 +290,7 @@ void cg_emit_all(struct Codegen* cg) {
         steps = steps + 1;
         if (i >= ast.fn_len) {
             cg_emit_rodata(cg);
+            cg_emit_bss(cg);
             if (cg.target != 2) {
                 out_text(cg.out, ".section .note.GNU-stack,\"\",@progbits\n");
             }

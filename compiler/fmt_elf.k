@@ -88,12 +88,13 @@ void fmt_emit_elf64(struct X64* x, struct Out* out) {
         ro_sz = 1;
     }
     let data_off = align_up(ro_off + ro_sz, 4096);
+    let data_msz = 4096 + align_up(x.ast.bss_size, 4096);
     x_patch_all(x, text_off, ro_off, data_off, 0);
 
     elf_emit_ehdr(out, base + text_off + x.entry_off);
     elf_emit_phdr(out, 5, text_off, base + text_off, text_sz, text_sz);
     elf_emit_phdr(out, 4, ro_off, base + ro_off, ro_sz, ro_sz);
-    elf_emit_phdr(out, 6, data_off, base + data_off, 0, 4096);
+    elf_emit_phdr(out, 6, data_off, base + data_off, 0, data_msz);
 
     out_zeros(out, text_off - out.len);
     out_copy_bytes(out, x.code, text_sz);

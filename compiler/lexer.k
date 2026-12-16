@@ -139,6 +139,42 @@ int skip_trivia(u8* source, int len, int at, int fuel) {
     return pos;
 }
 
+bool is_hex_digit(int v) {
+    if (in_range(v, 48, 57)) { return true; }
+    if (in_range(v, 65, 70)) { return true; }
+    if (in_range(v, 97, 102)) { return true; }
+    return v == 95;
+}
+
+bool is_num_digit(int v, int base) {
+    if (v == 95) { return true; }
+    if (base == 16) { return is_hex_digit(v); }
+    if (base == 2) { return in_range(v, 48, 49); }
+    return in_range(v, 48, 57);
+}
+
+int scan_number(u8* source, int len, int at, int fuel) {
+    let base = 10;
+    let pos = at + 1;
+    if ((int)source[at] == 48) {
+        let nx = byte_at(source, len, at + 1);
+        if (nx == 120) { base = 16; pos = at + 2; }
+        if (nx == 88) { base = 16; pos = at + 2; }
+        if (nx == 98) { base = 2; pos = at + 2; }
+        if (nx == 66) { base = 2; pos = at + 2; }
+    }
+    let steps = 0;
+    while (steps < fuel) {
+        steps = steps + 1;
+        if (is_num_digit(byte_at(source, len, pos), base) == false) {
+            return pos;
+        }
+        pos = pos + 1;
+    }
+    fail_steps("lexer number", fuel);
+    return pos;
+}
+
 bool word_byte(int value, bool digits) {
     if (digits) {
         return in_range(value, 48, 57);
@@ -378,7 +414,7 @@ int lex_next(struct Tokens* tokens, u8* source, int len, int pos, int file) {
         return word_end;
     }
     if (in_range(value, 48, 57)) {
-        let number_end = scan_word(source, len, at + 1, true, len + 1);
+        let number_end = scan_number(source, len, at, len + 1);
         token_push(tokens, 1, at, number_end, 0, file);
         return number_end;
     }

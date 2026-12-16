@@ -253,7 +253,7 @@ void x_emit_print_str(struct X64* x, int id) {
     let stok = (int)x.ast.expr_tok[str_expr];
     let ro_off = x_add_str_tok(x, stok);
     let slen = x_str_len_tok(x, stok);
-    if (x.target == 2) {
+    if (x.target != 0) {
         let padded = 0;
         if ((x.stack_depth & 1) == 1) {
             x_sub_ri32(x, 4, 8);
@@ -287,7 +287,7 @@ void x_visit_call(struct X64* x, int id) {
         x_emit_print_str(x, id);
         return;
     }
-    if (bid == -28) {
+    if (bid <= -11) {
         x_ek_push(x, 2, id, 0);
         x_push_args_rev(x, (int)ast.expr_a[id]);
         return;
@@ -344,6 +344,21 @@ void x_visit_expr(struct X64* x, int id, int want_addr) {
             x_ek_push(x, 1, (int)ast.expr_a[id], 1);
         }
     }
+}
+
+void x_finish_global(struct X64* x, int id, int want_addr) {
+    let ast = x.ast;
+    let gid = (int)ast.expr_a[id];
+    let goff = 4096 + (int)ast.global_offset[gid];
+    x_lea_rip(x, 0, 6, goff);
+    if (want_addr == 0) {
+        if ((int)ast.global_count[gid] == 1) {
+            let ty = (int)ast.global_type[gid];
+            x_mov_mem_load(x, ast_type_size(ast, ty), ty_is_signed(ty), 0);
+        }
+    }
+    x_push_r(x, 0);
+    x.stack_depth = x.stack_depth + 1;
 }
 
 void x_finish_leaf(struct X64* x, int id, int k, int want_addr) {
@@ -424,6 +439,10 @@ void x_finish_call_idx_field(struct X64* x, int id, int k, int flag) {
             x_emit_assert_check(x, (int)ast.expr_tok[id]);
             return;
         }
+        if (fid <= -11) {
+            x_emit_kernel_builtin(x, fid);
+            return;
+        }
         x_emit_call_target(x, fid, (int)ast.expr_tok[id], (int)ast.expr_b[id], flag);
         x_push_r(x, 0);
         x.stack_depth = x.stack_depth + 1;
@@ -492,6 +511,19 @@ void x_finish_compound(struct X64* x, int id, int k, int flag) {
     x_finish_call_idx_field(x, id, k, flag);
 }
 
+void x_finish_node(struct X64* x, int id, int flag) {
+    let ek = (int)x.ast.expr_kind[id];
+    if (ek == 13) {
+        x_finish_global(x, id, flag);
+        return;
+    }
+    if (ek <= 5) {
+        x_finish_leaf(x, id, ek, flag);
+        return;
+    }
+    x_finish_compound(x, id, ek, flag);
+}
+
 void x_emit_expr(struct X64* x, int root, int want_addr) {
     x.ek_len = 0;
     x_ek_push(x, 1, root, want_addr);
@@ -508,12 +540,7 @@ void x_emit_expr(struct X64* x, int root, int want_addr) {
         if (kind == 1) {
             x_visit_expr(x, id, flag);
         } else {
-            let ek = (int)x.ast.expr_kind[id];
-            if (ek <= 5) {
-                x_finish_leaf(x, id, ek, flag);
-            } else {
-                x_finish_compound(x, id, ek, flag);
-            }
+            x_finish_node(x, id, flag);
         }
     }
     fail_steps("x64 expr", limit_eval_stack());

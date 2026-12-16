@@ -140,12 +140,20 @@ int p_intern_struct(struct Parser* p, int tok) {
     ast.struct_size[id] = (u64)0;
     ast.struct_align[id] = (u64)1;
     ast.struct_defined[id] = (u64)0;
+    ast.struct_packed[id] = (u64)0;
+    ast.struct_min_align[id] = (u64)1;
     ast.struct_len = id + 1;
     return id;
 }
 
 int p_parse_base_type(struct Parser* p) {
     let k = p_kind(p);
+    if (k == 0) {
+        if (p_tok_is(p, p.pos, "volatile")) {
+            p.pos = p.pos + 1;
+            k = p_kind(p);
+        }
+    }
     let prim = ty_from_keyword(k);
     if (prim != 0) {
         p.pos = p.pos + 1;
@@ -190,20 +198,46 @@ int p_parse_type(struct Parser* p) {
     return 0;
 }
 
+int p_digit_val(int b) {
+    if (b >= 48) {
+        if (b <= 57) { return b - 48; }
+    }
+    if (b >= 65) {
+        if (b <= 70) { return b - 55; }
+    }
+    if (b >= 97) {
+        if (b <= 102) { return b - 87; }
+    }
+    return -1;
+}
+
 int p_parse_int_literal(struct Parser* p, int tok) {
     let f = (int)p.tokens.file[tok];
     let s = (int)p.tokens.start[tok];
     let e = (int)p.tokens.end[tok];
     let src = file_source(p.files, f);
-    let val = 0;
+    let base = 10;
     let at = s;
+    if (e - s >= 2) {
+        if ((int)src[s] == 48) {
+            let c1 = (int)src[s + 1];
+            if (c1 == 120) { base = 16; at = s + 2; }
+            if (c1 == 88) { base = 16; at = s + 2; }
+            if (c1 == 98) { base = 2; at = s + 2; }
+            if (c1 == 66) { base = 2; at = s + 2; }
+        }
+    }
+    let val = 0;
     let steps = 0;
     while (steps < limit_int_digits()) {
         steps = steps + 1;
         if (at >= e) {
             return val;
         }
-        val = val * 10 + ((int)src[at] - 48);
+        let b = (int)src[at];
+        if (b != 95) {
+            val = val * base + p_digit_val(b);
+        }
         at = at + 1;
     }
     p_error(p, "integer literal too long");

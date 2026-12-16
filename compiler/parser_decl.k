@@ -40,13 +40,15 @@ void p_parse_struct_fields(struct Parser* p, int sid) {
     fail_steps("struct fields", limit_fields());
 }
 
-void p_parse_struct_decl(struct Parser* p) {
+void p_parse_struct_decl(struct Parser* p, int is_packed, int min_align) {
     p.pos = p.pos + 1;
     if (p_kind(p) != 0) {
         p_error(p, "expected struct name");
         return;
     }
     let sid = p_intern_struct(p, p.pos);
+    p.ast.struct_packed[sid] = (u64)is_packed;
+    p.ast.struct_min_align[sid] = (u64)min_align;
     p.pos = p.pos + 1;
     if (p_expect(p, 43, "expected '{' after struct name") == false) {
         return;
@@ -95,7 +97,7 @@ int p_parse_params(struct Parser* p) {
     return count;
 }
 
-void p_parse_fn_decl(struct Parser* p, int is_extern) {
+void p_parse_fn_decl(struct Parser* p, int is_extern, int is_interrupt) {
     let ret = p_parse_type(p);
     if (p.had_error != 0) {
         return;
@@ -126,6 +128,7 @@ void p_parse_fn_decl(struct Parser* p, int is_extern) {
     ast.fn_param_start[fid] = (u64)pstart;
     ast.fn_param_len[fid] = (u64)pcount;
     ast.fn_is_extern[fid] = (u64)is_extern;
+    ast.fn_is_interrupt[fid] = (u64)is_interrupt;
     ast.fn_body_first[fid] = (u64)0 - (u64)1;
     ast.fn_local_start[fid] = (u64)0;
     ast.fn_local_len[fid] = (u64)0;
@@ -143,6 +146,152 @@ void p_parse_fn_decl(struct Parser* p, int is_extern) {
     p_parse_fn_body(p, fid);
 }
 
+void p_parse_const_decl(struct Parser* p) {
+    p.pos = p.pos + 1;
+    if (p_kind(p) != 0) {
+        p_error(p, "expected constant name");
+        return;
+    }
+    let ntok = p.pos;
+    p.pos = p.pos + 1;
+    if (p_expect(p, 26, "expected '=' in const declaration") == false) {
+        return;
+    }
+    let neg = 0;
+    if (p_kind(p) == 23) {
+        neg = 1;
+        p.pos = p.pos + 1;
+    }
+    if (p_kind(p) != 1) {
+        p_error(p, "expected integer literal in const declaration");
+        return;
+    }
+    let val = p_parse_int_literal(p, p.pos);
+    p.pos = p.pos + 1;
+    if (neg != 0) {
+        val = 0 - val;
+    }
+    if (p_expect(p, 39, "expected ';' after const declaration") == false) {
+        return;
+    }
+    let ast = p.ast;
+    if (ast.const_len >= limit_consts()) {
+        fail_capacity("consts", limit_consts());
+    }
+    let cid = ast.const_len;
+    ast.const_file[cid] = p.tokens.file[ntok];
+    ast.const_start[cid] = p.tokens.start[ntok];
+    ast.const_end[cid] = p.tokens.end[ntok];
+    ast.const_val[cid] = (u64)val;
+    ast.const_len = cid + 1;
+}
+
+int p_parse_align_attr(struct Parser* p) {
+    p.pos = p.pos + 1;
+    if (p_expect(p, 41, "expected '(' after align") == false) {
+        return 1;
+    }
+    if (p_kind(p) != 1) {
+        p_error(p, "expected integer alignment");
+        return 1;
+    }
+    let al = p_parse_int_literal(p, p.pos);
+    p.pos = p.pos + 1;
+    if (p_expect(p, 42, "expected ')' after alignment") == false) {
+        return 1;
+    }
+    if (al < 1) {
+        return 1;
+    }
+    return al;
+}
+
+void p_parse_global_decl(struct Parser* p, int min_align) {
+    p.pos = p.pos + 1;
+    let gty = p_parse_type(p);
+    if (p.had_error != 0) {
+        return;
+    }
+    if (p_kind(p) != 0) {
+        p_error(p, "expected global variable name");
+        return;
+    }
+    let ntok = p.pos;
+    p.pos = p.pos + 1;
+    let count = 1;
+    if (p_kind(p) == 45) {
+        p.pos = p.pos + 1;
+        if (p_kind(p) != 1) {
+            p_error(p, "expected integer array length");
+            return;
+        }
+        count = p_parse_int_literal(p, p.pos);
+        p.pos = p.pos + 1;
+        if (p_expect(p, 46, "expected ']' after array length") == false) {
+            return;
+        }
+    }
+    if (p_expect(p, 39, "expected ';' after static declaration") == false) {
+        return;
+    }
+    let ast = p.ast;
+    if (ast.global_len >= limit_globals()) {
+        fail_capacity("globals", limit_globals());
+    }
+    let gid = ast.global_len;
+    ast.global_file[gid] = p.tokens.file[ntok];
+    ast.global_start[gid] = p.tokens.start[ntok];
+    ast.global_end[gid] = p.tokens.end[ntok];
+    ast.global_type[gid] = (u64)gty;
+    ast.global_count[gid] = (u64)count;
+    ast.global_align[gid] = (u64)min_align;
+    ast.global_offset[gid] = (u64)0;
+    ast.global_init[gid] = (u64)0;
+    ast.global_len = gid + 1;
+}
+
+void p_parse_top_decl(struct Parser* p) {
+    let min_align = 1;
+    let is_packed = 0;
+    if (p_kind(p) == 0) {
+        if (p_tok_is(p, p.pos, "align")) {
+            min_align = p_parse_align_attr(p);
+        }
+    }
+    if (p_kind(p) == 0) {
+        if (p_tok_is(p, p.pos, "packed")) {
+            is_packed = 1;
+            p.pos = p.pos + 1;
+        }
+    }
+    let k = p_kind(p);
+    if (k == 13) {
+        p_parse_struct_decl(p, is_packed, min_align);
+        return;
+    }
+    if (k == 14) {
+        p.pos = p.pos + 1;
+        p_parse_fn_decl(p, 1, 0);
+        return;
+    }
+    if (k == 0) {
+        if (p_tok_is(p, p.pos, "const")) {
+            p_parse_const_decl(p);
+            return;
+        }
+        if (p_tok_is(p, p.pos, "static")) {
+            p_parse_global_decl(p, min_align);
+            return;
+        }
+        if (p_tok_is(p, p.pos, "interrupt")) {
+            p.pos = p.pos + 1;
+            p_parse_fn_decl(p, 0, 1);
+            return;
+        }
+    }
+    p_parse_fn_decl(p, 0, 0);
+}
+
 void p_parse_all(struct Parser* p) {
     let steps = 0;
     while (steps < limit_tokens()) {
@@ -150,20 +299,10 @@ void p_parse_all(struct Parser* p) {
         if (p.had_error != 0) {
             return;
         }
-        let k = p_kind(p);
-        if (k == 48) {
+        if (p_kind(p) == 48) {
             return;
         }
-        if (k == 13) {
-            p_parse_struct_decl(p);
-        } else {
-            if (k == 14) {
-                p.pos = p.pos + 1;
-                p_parse_fn_decl(p, 1);
-            } else {
-                p_parse_fn_decl(p, 0);
-            }
-        }
+        p_parse_top_decl(p);
     }
     fail_steps("parse program", limit_tokens());
 }

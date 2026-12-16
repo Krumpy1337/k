@@ -137,40 +137,58 @@ void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
     ast.expr_type[id] = ast.field_type[fid];
 }
 
-void sema_finish_expr(struct Sema* s, int id) {
+void sema_finish_ident(struct Sema* s, int id) {
     let ast = s.ast;
-    let k = (int)ast.expr_kind[id];
-    if (k == 1) {
+    let tok = (int)ast.expr_tok[id];
+    let lid = sema_find_local(s, tok);
+    if (lid >= 0) {
+        ast.expr_a[id] = (u64)lid;
+        ast.expr_type[id] = ast.local_type[lid];
+        return;
+    }
+    let cid = sema_find_const(s, tok);
+    if (cid >= 0) {
+        ast.expr_kind[id] = (u64)1;
+        ast.expr_a[id] = ast.const_val[cid];
         ast.expr_type[id] = (u64)ty_int();
         return;
     }
-    if (k == 2) {
-        ast.expr_type[id] = (u64)ty_char();
+    let gid = sema_find_global(s, tok);
+    if (gid >= 0) {
+        ast.expr_kind[id] = (u64)13;
+        ast.expr_a[id] = (u64)gid;
+        if ((int)ast.global_count[gid] > 1) {
+            ast.expr_type[id] = (u64)ty_addr_of((int)ast.global_type[gid]);
+        } else {
+            ast.expr_type[id] = ast.global_type[gid];
+        }
         return;
     }
-    if (k == 3) {
-        ast.expr_type[id] = (u64)ty_addr_of(ty_char());
+    let fid = sema_find_fn(s, tok);
+    if (fid >= 0) {
+        ast.expr_a[id] = (u64)0 - (u64)2;
+        ast.expr_type[id] = (u64)ty_u64();
         return;
     }
-    if (k == 4) {
-        ast.expr_type[id] = (u64)ty_bool();
+    sema_error(s, tok, "unknown identifier");
+}
+
+void sema_finish_expr(struct Sema* s, int id) {
+    let ast = s.ast;
+    let k = (int)ast.expr_kind[id];
+    if (k == 1) { ast.expr_type[id] = (u64)ty_int(); return; }
+    if (k == 2) { ast.expr_type[id] = (u64)ty_char(); return; }
+    if (k == 3) { ast.expr_type[id] = (u64)ty_addr_of(ty_char()); return; }
+    if (k == 4) { ast.expr_type[id] = (u64)ty_bool(); return; }
+    if (k == 12) {
+        let sz = ast_type_size(ast, (int)ast.expr_a[id]);
+        ast.expr_kind[id] = (u64)1;
+        ast.expr_a[id] = (u64)sz;
+        ast.expr_type[id] = (u64)ty_int();
         return;
     }
     if (k == 5) {
-        let tok = (int)ast.expr_tok[id];
-        let lid = sema_find_local(s, tok);
-        if (lid >= 0) {
-            ast.expr_a[id] = (u64)lid;
-            ast.expr_type[id] = ast.local_type[lid];
-            return;
-        }
-        let fid = sema_find_fn(s, tok);
-        if (fid >= 0) {
-            ast.expr_a[id] = (u64)0 - (u64)2;
-            ast.expr_type[id] = (u64)ty_u64();
-            return;
-        }
-        sema_error(s, tok, "unknown identifier");
+        sema_finish_ident(s, id);
         return;
     }
     if (k <= 8) {
@@ -358,6 +376,7 @@ void sema_check_all(struct Sema* s) {
     if (s.had_error != 0) {
         return;
     }
+    sema_layout_globals(s);
     let ast = s.ast;
     let i = 0;
     let steps = 0;

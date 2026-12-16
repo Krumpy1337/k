@@ -103,6 +103,32 @@ void cg_emit_call_raw(struct Codegen* cg, int tok, int argc, int padded) {
     cg.stack_depth = cg.stack_depth - argc - padded;
 }
 
+void cg_emit_kernel_asm(struct Codegen* cg, int bid) {
+    if (bid == -11) { out_text(cg.out, "  pop rax\n  pop rdx\n  out dx, al\n"); cg.stack_depth = cg.stack_depth - 2; return; }
+    if (bid == -12) { out_text(cg.out, "  pop rdx\n  xor eax, eax\n  in al, dx\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -29) { out_text(cg.out, "  pop rax\n  pop rdx\n  out dx, ax\n"); cg.stack_depth = cg.stack_depth - 2; return; }
+    if (bid == -30) { out_text(cg.out, "  pop rdx\n  xor eax, eax\n  in ax, dx\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -31) { out_text(cg.out, "  pop rax\n  pop rdx\n  out dx, eax\n"); cg.stack_depth = cg.stack_depth - 2; return; }
+    if (bid == -32) { out_text(cg.out, "  pop rdx\n  xor eax, eax\n  in eax, dx\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -13) { out_text(cg.out, "  cli\n"); return; }
+    if (bid == -14) { out_text(cg.out, "  sti\n"); return; }
+    if (bid == -15) { out_text(cg.out, "  hlt\n"); return; }
+    if (bid == -16) { out_text(cg.out, "  pause\n"); return; }
+    if (bid == -17) { out_text(cg.out, "  mov rax, cr0\n"); return; }
+    if (bid == -18) { out_text(cg.out, "  mov rax, cr2\n"); return; }
+    if (bid == -19) { out_text(cg.out, "  mov rax, cr3\n"); return; }
+    if (bid == -20) { out_text(cg.out, "  mov rax, cr4\n"); return; }
+    if (bid == -21) { out_text(cg.out, "  pop rax\n  mov cr0, rax\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -22) { out_text(cg.out, "  pop rax\n  mov cr3, rax\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -23) { out_text(cg.out, "  pop rax\n  lidt [rax]\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -24) { out_text(cg.out, "  pop rax\n  sidt [rax]\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -25) { out_text(cg.out, "  pop rax\n  invlpg [rax]\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -26) { out_text(cg.out, "  pop rcx\n  rdmsr\n  shl rdx, 32\n  or rax, rdx\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -27) { out_text(cg.out, "  pop rax\n  pop rcx\n  mov rdx, rax\n  shr rdx, 32\n  wrmsr\n"); cg.stack_depth = cg.stack_depth - 2; return; }
+    if (bid == -33) { out_text(cg.out, "  pop rax\n  lgdt [rax]\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -34) { out_text(cg.out, "  pop rax\n  ltr ax\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+}
+
 void cg_emit_builtin(struct Codegen* cg, int id, int bid, int padded) {
     if (bid == -10) {
         let arg_node = (int)cg.ast.expr_a[id];
@@ -127,19 +153,6 @@ void cg_emit_builtin(struct Codegen* cg, int id, int bid, int padded) {
         out_text(cg.out, "\n  syscall\n");
         return;
     }
-    if (bid == -11) {
-        out_text(cg.out, "  pop rax\n  pop rdx\n  out dx, al\n");
-        cg.stack_depth = cg.stack_depth - 2;
-        return;
-    }
-    if (bid == -12) {
-        out_text(cg.out, "  pop rdx\n  in al, dx\n  movzx eax, al\n  push rax\n");
-        return;
-    }
-    if (bid == -13) { out_text(cg.out, "  cli\n"); return; }
-    if (bid == -14) { out_text(cg.out, "  sti\n"); return; }
-    if (bid == -15) { out_text(cg.out, "  hlt\n"); return; }
-    if (bid == -16) { out_text(cg.out, "  pause\n"); return; }
     if (bid == -28) {
         let l_ok = cg_fresh_label(cg);
         out_text(cg.out, "  pop rax\n  test rax, rax\n  jne .L");
@@ -152,8 +165,7 @@ void cg_emit_builtin(struct Codegen* cg, int id, int bid, int padded) {
         cg.stack_depth = cg.stack_depth - 1;
         return;
     }
-    out_text(cg.out, "  push 0\n");
-    cg.stack_depth = cg.stack_depth + 1;
+    cg_emit_kernel_asm(cg, bid);
 }
 
 void cg_emit_cmp(struct Codegen* cg, int op, bool is_signed) {
@@ -471,6 +483,34 @@ void cg_finish_compound(struct Codegen* cg, int id, int k, int flag) {
     cg_finish_call_idx_field(cg, id, k, flag);
 }
 
+void cg_finish_global(struct Codegen* cg, int id, int want_addr) {
+    let ast = cg.ast;
+    let gid = (int)ast.expr_a[id];
+    out_text(cg.out, "  lea rax, [rip + ");
+    cg_emit_span(cg, (int)ast.global_file[gid], (int)ast.global_start[gid], (int)ast.global_end[gid]);
+    out_text(cg.out, "]\n");
+    if (want_addr == 0) {
+        if ((int)ast.global_count[gid] == 1) {
+            cg_emit_load_addr(cg, (int)ast.global_type[gid], "rax");
+        }
+    }
+    out_text(cg.out, "  push rax\n");
+    cg.stack_depth = cg.stack_depth + 1;
+}
+
+void cg_finish_node(struct Codegen* cg, int id, int flag) {
+    let ek = (int)cg.ast.expr_kind[id];
+    if (ek == 13) {
+        cg_finish_global(cg, id, flag);
+        return;
+    }
+    if (ek <= 5) {
+        cg_finish_leaf(cg, id, ek, flag);
+        return;
+    }
+    cg_finish_compound(cg, id, ek, flag);
+}
+
 void cg_emit_expr(struct Codegen* cg, int root, int want_addr) {
     cg.ek_len = 0;
     cg_ek_push(cg, 1, root, want_addr);
@@ -487,12 +527,7 @@ void cg_emit_expr(struct Codegen* cg, int root, int want_addr) {
         if (kind == 1) {
             cg_visit_expr(cg, id, flag);
         } else {
-            let ek = (int)cg.ast.expr_kind[id];
-            if (ek <= 5) {
-                cg_finish_leaf(cg, id, ek, flag);
-            } else {
-                cg_finish_compound(cg, id, ek, flag);
-            }
+            cg_finish_node(cg, id, flag);
         }
     }
     fail_steps("cg expr", limit_eval_stack());

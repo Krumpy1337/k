@@ -223,11 +223,21 @@ void x_emit_fn(struct X64* x, int fid) {
     if (span_is_text(x.files, ff, fs, fe, "main")) {
         x.main_fn = fid;
     }
+    if (span_is_text(x.files, ff, fs, fe, "kmain")) {
+        if (x.main_fn < 0) {
+            x.main_fn = fid;
+        }
+    }
     x.fn_pos[fid] = (u64)x.code_len;
     x.last_push_rax = -1;
     x.return_label = x_fresh_label(x);
-    x_prologue(x, (int)ast.fn_frame_size[fid]);
-    x_spill_params(x, fid);
+    let is_isr = (int)ast.fn_is_interrupt[fid];
+    if (is_isr != 0) {
+        x_isr_prologue(x, (int)ast.fn_frame_size[fid]);
+    } else {
+        x_prologue(x, (int)ast.fn_frame_size[fid]);
+        x_spill_params(x, fid);
+    }
     if (x.trace_enabled != 0) {
         x_emit_trace_enter(x, ff, fs, fe);
     }
@@ -237,7 +247,11 @@ void x_emit_fn(struct X64* x, int fid) {
     if (x.trace_enabled != 0) {
         x_emit_trace_exit(x, ff, fs, fe);
     }
-    x_epilogue(x);
+    if (is_isr != 0) {
+        x_isr_epilogue(x);
+    } else {
+        x_epilogue(x);
+    }
 }
 
 void x_emit_all_fns(struct X64* x) {

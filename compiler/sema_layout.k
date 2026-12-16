@@ -64,6 +64,8 @@ void sema_layout_one_struct(struct Sema* s, int sid) {
     let ast = s.ast;
     let fstart = (int)ast.struct_field_start[sid];
     let flen = (int)ast.struct_field_len[sid];
+    let packed = (int)ast.struct_packed[sid];
+    let min_al = (int)ast.struct_min_align[sid];
     let offset = 0;
     let max_align = 1;
     let i = 0;
@@ -71,6 +73,9 @@ void sema_layout_one_struct(struct Sema* s, int sid) {
     while (steps < limit_fields()) {
         steps = steps + 1;
         if (i >= flen) {
+            if (min_al > max_align) {
+                max_align = min_al;
+            }
             ast.struct_size[sid] = (u64)align_up(offset, max_align);
             ast.struct_align[sid] = (u64)max_align;
             return;
@@ -78,6 +83,9 @@ void sema_layout_one_struct(struct Sema* s, int sid) {
         let fid = fstart + i;
         let fty = (int)ast.field_type[fid];
         let fa = ast_type_align(ast, fty);
+        if (packed != 0) {
+            fa = 1;
+        }
         let fs = ast_type_size(ast, fty);
         if (fa > max_align) {
             max_align = fa;
@@ -88,6 +96,55 @@ void sema_layout_one_struct(struct Sema* s, int sid) {
         i = i + 1;
     }
     fail_steps("layout struct", limit_fields());
+}
+
+void sema_layout_globals(struct Sema* s) {
+    let ast = s.ast;
+    let off = 0;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_globals()) {
+        steps = steps + 1;
+        if (i >= ast.global_len) {
+            ast.bss_size = align_up(off, 16);
+            return;
+        }
+        let gty = (int)ast.global_type[i];
+        let esz = ast_type_size(ast, gty);
+        let eal = ast_type_align(ast, gty);
+        if ((int)ast.global_align[i] > eal) {
+            eal = (int)ast.global_align[i];
+        }
+        off = align_up(off, eal);
+        ast.global_offset[i] = (u64)off;
+        off = off + esz * (int)ast.global_count[i];
+        i = i + 1;
+    }
+    fail_steps("layout globals", limit_globals());
+}
+
+int sema_find_global(struct Sema* s, int tok) {
+    let f = (int)s.tokens.file[tok];
+    let st = (int)s.tokens.start[tok];
+    let en = (int)s.tokens.end[tok];
+    let ast = s.ast;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_globals()) {
+        steps = steps + 1;
+        if (i >= ast.global_len) {
+            return -1;
+        }
+        let gf = (int)ast.global_file[i];
+        let gs = (int)ast.global_start[i];
+        let ge = (int)ast.global_end[i];
+        if (span_equal(s.files, f, st, en, gf, gs, ge)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    fail_steps("find global", limit_globals());
+    return -1;
 }
 
 void sema_layout_structs(struct Sema* s) {
@@ -107,6 +164,30 @@ void sema_layout_structs(struct Sema* s) {
         i = i + 1;
     }
     fail_steps("layout structs", limit_structs());
+}
+
+int sema_find_const(struct Sema* s, int tok) {
+    let f = (int)s.tokens.file[tok];
+    let st = (int)s.tokens.start[tok];
+    let en = (int)s.tokens.end[tok];
+    let ast = s.ast;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_consts()) {
+        steps = steps + 1;
+        if (i >= ast.const_len) {
+            return -1;
+        }
+        let cf = (int)ast.const_file[i];
+        let cs = (int)ast.const_start[i];
+        let ce = (int)ast.const_end[i];
+        if (span_equal(s.files, f, st, en, cf, cs, ce)) {
+            return i;
+        }
+        i = i + 1;
+    }
+    fail_steps("find const", limit_consts());
+    return -1;
 }
 
 int sema_find_fn(struct Sema* s, int tok) {
@@ -156,6 +237,12 @@ int sema_find_builtin(struct Sema* s, int tok) {
     if (span_is_text(s.files, f, st, en, "rdmsr")) { return -26; }
     if (span_is_text(s.files, f, st, en, "wrmsr")) { return -27; }
     if (span_is_text(s.files, f, st, en, "assert")) { return -28; }
+    if (span_is_text(s.files, f, st, en, "outw")) { return -29; }
+    if (span_is_text(s.files, f, st, en, "inw")) { return -30; }
+    if (span_is_text(s.files, f, st, en, "outl")) { return -31; }
+    if (span_is_text(s.files, f, st, en, "inl")) { return -32; }
+    if (span_is_text(s.files, f, st, en, "lgdt")) { return -33; }
+    if (span_is_text(s.files, f, st, en, "ltr")) { return -34; }
     return 0;
 }
 
@@ -166,6 +253,8 @@ int sema_builtin_ret(int bid) {
     if (bid == -19) { return ty_u64(); }
     if (bid == -20) { return ty_u64(); }
     if (bid == -26) { return ty_u64(); }
+    if (bid == -30) { return ty_u16(); }
+    if (bid == -32) { return ty_u32(); }
     return ty_void();
 }
 

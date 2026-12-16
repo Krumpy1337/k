@@ -83,7 +83,15 @@ int limit_ptr_depth() {
 }
 
 int limit_int_digits() {
-    return 24;
+    return 80;
+}
+
+int limit_consts() {
+    return 4096;
+}
+
+int limit_globals() {
+    return 2048;
 }
 
 int limit_code_bytes() {
