@@ -11,6 +11,7 @@ struct X64 {
     int entry_off;
     int main_fn;
     int last_push_rax;
+    int trace_enabled;
 
     u8* code;
     int code_len;
@@ -73,6 +74,7 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.entry_off = 0;
     x.main_fn = -1;
     x.last_push_rax = -1;
+    x.trace_enabled = 0;
 
     x64_init_tables(x, arena);
 
@@ -189,6 +191,73 @@ int x_str_len_tok(struct X64* x, int tok) {
     let s = (int)x.tokens.start[tok] + 1;
     let e = (int)x.tokens.end[tok] - 1;
     return cg_str_byte_len_loop(file_source(x.files, f), s, e, e - s + 1);
+}
+
+void x_ro_text(struct X64* x, char* text) {
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps = steps + 1;
+        if ((int)text[steps - 1] == 0) {
+            return;
+        }
+        x_ro_u8(x, (int)text[steps - 1]);
+    }
+    fail_steps("x64 ro text", limit_message_bytes());
+}
+
+void x_ro_span(struct X64* x, u8* src, int start, int end, int fuel) {
+    let at = start;
+    let steps = 0;
+    while (steps < fuel) {
+        steps = steps + 1;
+        if (at >= end) {
+            return;
+        }
+        x_ro_u8(x, (int)src[at]);
+        at = at + 1;
+    }
+    fail_steps("x64 ro span", fuel);
+}
+
+void x_ro_decimal(struct X64* x, int value) {
+    let divisor = decimal_divisor(value, limit_number_digits());
+    let rest = value;
+    let steps = 0;
+    while (steps < limit_number_digits()) {
+        steps = steps + 1;
+        if (divisor == 0) {
+            return;
+        }
+        x_ro_u8(x, 48 + rest / divisor);
+        rest = rest - rest / divisor * divisor;
+        divisor = divisor / 10;
+    }
+    fail_steps("x64 ro dec", limit_number_digits());
+}
+
+int x_ro_assert_msg(struct X64* x, int tok) {
+    let off = x.rodata_len;
+    let f = (int)x.tokens.file[tok];
+    let s = (int)x.tokens.start[tok];
+    let ps = (int)x.files.path_start[f];
+    let pl = (int)x.files.path_len[f];
+    let line = lint_count_newlines(file_source(x.files, f), 0, s, s + 1) + 1;
+    x_ro_text(x, "assertion failed at ");
+    x_ro_span(x, x.files.paths, ps, ps + pl, pl + 1);
+    x_ro_u8(x, 58);
+    x_ro_decimal(x, line);
+    x_ro_u8(x, 10);
+    x_ro_u8(x, 0);
+    return off;
+}
+
+int x_ro_trace_msg(struct X64* x, char* prefix, int ff, int fs, int fe) {
+    let off = x.rodata_len;
+    x_ro_text(x, prefix);
+    x_ro_span(x, file_source(x.files, ff), fs, fe, fe - fs + 1);
+    x_ro_u8(x, 10);
+    x_ro_u8(x, 0);
+    return off;
 }
 
 void x_patch_all(struct X64* x, int text_rva, int rodata_rva, int data_rva, int iat_rva) {

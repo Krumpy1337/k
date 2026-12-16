@@ -232,10 +232,10 @@ int cli_load_or_target(struct Files* files, int index, int cur_target) {
     return cur_target;
 }
 
-int command_compile(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc, int emit_mode) {
+int command_compile_from(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc, int start_i, int emit_mode) {
     let target = 0;
     let out_arg = -1;
-    let i = 2;
+    let i = start_i;
     let steps = 0;
     while (steps < limit_source_files()) {
         steps = steps + 1;
@@ -256,6 +256,10 @@ int command_compile(struct Arena* arena, struct Files* files, struct Out* out, s
     }
     fail_steps("cli compile args", limit_source_files());
     return 1;
+}
+
+int command_compile(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc, int emit_mode) {
+    return command_compile_from(arena, files, out, err, argc, 2, emit_mode);
 }
 
 int finish_compile(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int target, int out_arg, int emit_mode) {
@@ -321,8 +325,72 @@ int command_lint(struct Arena* arena, struct Files* files, struct Out* out, stru
     return 1;
 }
 
+int finish_debug_dump(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int target, int out_arg, int emit_mode) {
+    if (files.len == 0) {
+        return fail_usage();
+    }
+    let rc = driver_run(arena, files, out, err, target, emit_mode);
+    out_flush(err);
+    if (rc != 0) {
+        return rc;
+    }
+    if (out_arg < 0) {
+        out_flush(out);
+        return 0;
+    }
+    let plen = arg_load(files, out_arg);
+    let pbase = (u8*)((int)files.paths + files.paths_len);
+    if (out_write_file(out, pbase, plen) < 0) {
+        write_text(2, "error: cannot write output file\n");
+        return 1;
+    }
+    return 0;
+}
+
+int command_debug_dump(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc, int start_i, int emit_mode) {
+    let target = 0;
+    let out_arg = -1;
+    let i = start_i;
+    let steps = 0;
+    while (steps < limit_source_files()) {
+        steps = steps + 1;
+        if (i >= argc) {
+            return finish_debug_dump(arena, files, out, err, target, out_arg, emit_mode);
+        }
+        if (arg_is(files, i, "-o")) {
+            out_arg = i + 1;
+            i = i + 2;
+        } else {
+            let next_t = cli_load_or_target(files, i, target);
+            if (next_t == -2) {
+                return 1;
+            }
+            target = next_t;
+            i = i + 1;
+        }
+    }
+    fail_steps("cli debug args", limit_source_files());
+    return 1;
+}
+
+int command_debug(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc) {
+    if (arg_is(files, 2, "tokens")) {
+        return command_debug_dump(arena, files, out, err, argc, 3, 4);
+    }
+    if (arg_is(files, 2, "ast")) {
+        return command_debug_dump(arena, files, out, err, argc, 3, 5);
+    }
+    if (arg_is(files, 2, "asm")) {
+        return command_debug_dump(arena, files, out, err, argc, 3, 6);
+    }
+    if (arg_is(files, 2, "trace")) {
+        return command_compile_from(arena, files, out, err, argc, 3, 7);
+    }
+    return command_compile_from(arena, files, out, err, argc, 2, 7);
+}
+
 int fail_usage() {
-    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k lint <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target]\n");
+    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k lint <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target] | k debug [tokens|ast|asm|trace] <srcs...> [-o <out>] [target]\n");
     return 2;
 }
 
@@ -357,6 +425,11 @@ int cli_run(int base) {
     if (arg_is(&files, 1, "build")) {
         if (argc >= 5) {
             return command_compile(&arena, &files, &out, &err, argc, 2);
+        }
+    }
+    if (arg_is(&files, 1, "debug")) {
+        if (argc >= 3) {
+            return command_debug(&arena, &files, &out, &err, argc);
         }
     }
     if (arg_is(&files, 1, "lex")) {

@@ -17,6 +17,10 @@ struct Linter {
 
     u64* ex_stk;
     int ex_len;
+
+    int total_asserts;
+    int nontrivial_fns;
+    int first_nontrivial_fn;
 }
 
 void lint_init(struct Linter* l, struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* err) {
@@ -42,6 +46,10 @@ void lint_init(struct Linter* l, struct Arena* arena, struct Ast* ast, struct To
 
     l.ex_stk = arena_words(arena, limit_eval_stack());
     l.ex_len = 0;
+
+    l.total_asserts = 0;
+    l.nontrivial_fns = 0;
+    l.first_nontrivial_fn = -1;
 }
 
 int lint_count_newlines(u8* src, int start, int end, int fuel) {
@@ -150,6 +158,12 @@ void lint_scan_expr_node(struct Linter* l, int fid, bool is_main, int eid) {
         }
     }
     let callee = (int)ast.expr_c[eid];
+    if (callee == -28) {
+        l.total_asserts = l.total_asserts + 1;
+    }
+    if (lint_is_guard_call(l.files, f, s, e)) {
+        l.total_asserts = l.total_asserts + 1;
+    }
     if (callee >= 0) {
         if ((int)ast.fn_is_extern[callee] == 0) {
             lint_add_edge(l, fid, callee);

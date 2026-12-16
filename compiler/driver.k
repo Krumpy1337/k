@@ -41,11 +41,65 @@ int driver_lex_all(struct Tokens* tokens, struct Files* files, struct Out* err) 
     return 1;
 }
 
+int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* out, struct Out* err, int target, int trace) {
+    struct X64 x;
+    x64_init(&x, arena, ast, tokens, files, err, target);
+    x.trace_enabled = trace;
+    x_emit_all_fns(&x);
+    if (x.main_fn < 0) {
+        out_text(err, "error: missing `main` function for executable build\n");
+        return 1;
+    }
+    if (target == 2) {
+        x_emit_win_runtime(&x);
+        fmt_emit_pe64(&x, out);
+        return x.had_error;
+    }
+    x_emit_linux_runtime(&x);
+    fmt_emit_elf64(&x, out);
+    return x.had_error;
+}
+
+int driver_dispatch(struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* out, struct Out* err, int target, int emit_asm) {
+    if (emit_asm == 0) {
+        return 0;
+    }
+    if (emit_asm == 3) {
+        struct Linter linter;
+        lint_init(&linter, arena, ast, tokens, files, err);
+        if (lint_run_all(&linter) == 0) {
+            return 0;
+        }
+        return 1;
+    }
+    if (emit_asm == 5) {
+        dbg_dump_ast(out, ast, files);
+        return 0;
+    }
+    if (emit_asm == 6) {
+        return dbg_dump_asm(out, arena, ast, tokens, files, err, target);
+    }
+    if (emit_asm == 2) {
+        return driver_emit_native(arena, ast, tokens, files, out, err, target, 0);
+    }
+    if (emit_asm == 7) {
+        return driver_emit_native(arena, ast, tokens, files, out, err, target, 1);
+    }
+    struct Codegen cg;
+    cg_init(&cg, arena, ast, tokens, files, out, err, target);
+    cg_emit_all(&cg);
+    return cg.had_error;
+}
+
 int driver_run(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int target, int emit_asm) {
     struct Tokens tokens;
     tokens_init(&tokens, arena);
     if (driver_lex_all(&tokens, files, err) != 0) {
         return 1;
+    }
+    if (emit_asm == 4) {
+        dbg_dump_tokens(out, &tokens, files);
+        return 0;
     }
     struct Ast ast;
     ast_init(&ast, arena);
@@ -61,37 +115,5 @@ int driver_run(struct Arena* arena, struct Files* files, struct Out* out, struct
     if (sema.had_error != 0) {
         return 1;
     }
-    if (emit_asm == 0) {
-        return 0;
-    }
-    if (emit_asm == 3) {
-        struct Linter linter;
-        lint_init(&linter, arena, &ast, &tokens, files, err);
-        let v = lint_run_all(&linter);
-        if (v == 0) {
-            return 0;
-        }
-        return 1;
-    }
-    if (emit_asm == 2) {
-        struct X64 x;
-        x64_init(&x, arena, &ast, &tokens, files, err, target);
-        x_emit_all_fns(&x);
-        if (x.main_fn < 0) {
-            out_text(err, "error: missing `main` function for executable build\n");
-            return 1;
-        }
-        if (target == 2) {
-            x_emit_win_runtime(&x);
-            fmt_emit_pe64(&x, out);
-            return x.had_error;
-        }
-        x_emit_linux_runtime(&x);
-        fmt_emit_elf64(&x, out);
-        return x.had_error;
-    }
-    struct Codegen cg;
-    cg_init(&cg, arena, &ast, &tokens, files, out, err, target);
-    cg_emit_all(&cg);
-    return cg.had_error;
+    return driver_dispatch(arena, &ast, &tokens, files, out, err, target, emit_asm);
 }

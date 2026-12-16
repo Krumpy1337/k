@@ -155,6 +155,7 @@ int sema_find_builtin(struct Sema* s, int tok) {
     if (span_is_text(s.files, f, st, en, "invlpg")) { return -25; }
     if (span_is_text(s.files, f, st, en, "rdmsr")) { return -26; }
     if (span_is_text(s.files, f, st, en, "wrmsr")) { return -27; }
+    if (span_is_text(s.files, f, st, en, "assert")) { return -28; }
     return 0;
 }
 

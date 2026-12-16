@@ -185,6 +185,36 @@ void x_emit_fn_body(struct X64* x, int fid) {
     fail_steps("x64 fn body", limit_stmts());
 }
 
+void x_emit_trace_enter(struct X64* x, int ff, int fs, int fe) {
+    let ro_off = x_ro_trace_msg(x, "-> ", ff, fs, fe);
+    let msg_len = x.rodata_len - ro_off - 1;
+    let shadow = abi_shadow(x.target);
+    if (shadow != 0) {
+        x_sub_ri32(x, 4, shadow);
+    }
+    x_mov_ri32(x, x_reg_arg(x.target, 0), 2);
+    x_lea_rip(x, x_reg_arg(x.target, 1), 3, ro_off);
+    x_mov_ri32(x, x_reg_arg(x.target, 2), msg_len);
+    x_call_rel(x, 4, 5);
+    if (shadow != 0) {
+        x_add_ri32(x, 4, shadow);
+    }
+}
+
+void x_emit_trace_exit(struct X64* x, int ff, int fs, int fe) {
+    let ro_off = x_ro_trace_msg(x, "<- ", ff, fs, fe);
+    let msg_len = x.rodata_len - ro_off - 1;
+    let pad = 8 + abi_shadow(x.target);
+    x_push_r(x, 0);
+    x_sub_ri32(x, 4, pad);
+    x_mov_ri32(x, x_reg_arg(x.target, 0), 2);
+    x_lea_rip(x, x_reg_arg(x.target, 1), 3, ro_off);
+    x_mov_ri32(x, x_reg_arg(x.target, 2), msg_len);
+    x_call_rel(x, 4, 5);
+    x_add_ri32(x, 4, pad);
+    x_pop_r(x, 0);
+}
+
 void x_emit_fn(struct X64* x, int fid) {
     let ast = x.ast;
     let ff = (int)ast.fn_file[fid];
@@ -198,9 +228,15 @@ void x_emit_fn(struct X64* x, int fid) {
     x.return_label = x_fresh_label(x);
     x_prologue(x, (int)ast.fn_frame_size[fid]);
     x_spill_params(x, fid);
+    if (x.trace_enabled != 0) {
+        x_emit_trace_enter(x, ff, fs, fe);
+    }
     x_emit_fn_body(x, fid);
     x_mov_ri32(x, 0, 0);
     x_mark_label(x, x.return_label);
+    if (x.trace_enabled != 0) {
+        x_emit_trace_exit(x, ff, fs, fe);
+    }
     x_epilogue(x);
 }
 

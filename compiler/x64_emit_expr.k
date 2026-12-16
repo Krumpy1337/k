@@ -287,6 +287,11 @@ void x_visit_call(struct X64* x, int id) {
         x_emit_print_str(x, id);
         return;
     }
+    if (bid == -28) {
+        x_ek_push(x, 2, id, 0);
+        x_push_args_rev(x, (int)ast.expr_a[id]);
+        return;
+    }
     let padded = 0;
     let regc = abi_reg_count(x.target);
     let on_stack = 0;
@@ -380,10 +385,45 @@ void x_finish_leaf(struct X64* x, int id, int k, int want_addr) {
     x.stack_depth = x.stack_depth + 1;
 }
 
+void x_emit_assert_check(struct X64* x, int tok) {
+    let l_ok = x_fresh_label(x);
+    let ro_off = x_ro_assert_msg(x, tok);
+    let msg_len = x.rodata_len - ro_off - 1;
+    x_pop_r(x, 0);
+    x.stack_depth = x.stack_depth - 1;
+    x_u8(x, 72);
+    x_u8(x, 133);
+    x_u8(x, 192);
+    x_jne_label(x, l_ok);
+    let padded = 0;
+    if ((x.stack_depth & 1) == 1) {
+        x_sub_ri32(x, 4, 8);
+        padded = 1;
+    }
+    let shadow = abi_shadow(x.target);
+    if (shadow != 0) {
+        x_sub_ri32(x, 4, shadow);
+    }
+    x_lea_rip(x, x_reg_arg(x.target, 0), 3, ro_off);
+    x_mov_ri32(x, x_reg_arg(x.target, 1), msg_len);
+    x_call_rel(x, 4, 7);
+    let release = padded * 8 + shadow;
+    if (release != 0) {
+        x_add_ri32(x, 4, release);
+    }
+    x_mark_label(x, l_ok);
+    x_push_imm(x, 0);
+    x.stack_depth = x.stack_depth + 1;
+}
+
 void x_finish_call_idx_field(struct X64* x, int id, int k, int flag) {
     let ast = x.ast;
     if (k == 9) {
         let fid = (int)ast.expr_c[id];
+        if (fid == -28) {
+            x_emit_assert_check(x, (int)ast.expr_tok[id]);
+            return;
+        }
         x_emit_call_target(x, fid, (int)ast.expr_tok[id], (int)ast.expr_b[id], flag);
         x_push_r(x, 0);
         x.stack_depth = x.stack_depth + 1;

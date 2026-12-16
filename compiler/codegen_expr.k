@@ -140,6 +140,18 @@ void cg_emit_builtin(struct Codegen* cg, int id, int bid, int padded) {
     if (bid == -14) { out_text(cg.out, "  sti\n"); return; }
     if (bid == -15) { out_text(cg.out, "  hlt\n"); return; }
     if (bid == -16) { out_text(cg.out, "  pause\n"); return; }
+    if (bid == -28) {
+        let l_ok = cg_fresh_label(cg);
+        out_text(cg.out, "  pop rax\n  test rax, rax\n  jne .L");
+        out_decimal(cg.out, l_ok);
+        out_text(cg.out, "\n  mov ");
+        out_text(cg.out, abi_reg_name(cg.target, 0));
+        out_text(cg.out, ", 101\n  call k_rt_exit\n.L");
+        out_decimal(cg.out, l_ok);
+        out_text(cg.out, ":\n");
+        cg.stack_depth = cg.stack_depth - 1;
+        return;
+    }
     out_text(cg.out, "  push 0\n");
     cg.stack_depth = cg.stack_depth + 1;
 }

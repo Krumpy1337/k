@@ -1,3 +1,15 @@
+bool lint_is_guard_call(struct Files* files, int f, int s, int e) {
+    if (e - s >= 5) {
+        if (bytes_equal_text(file_source(files, f), s, 5, "fail_", 6)) {
+            return true;
+        }
+    }
+    if (span_is_text(files, f, s, e, "k_rt_panic")) { return true; }
+    if (span_is_text(files, f, s, e, "p_error")) { return true; }
+    if (span_is_text(files, f, s, e, "sema_error")) { return true; }
+    return span_is_text(files, f, s, e, "lint_report");
+}
+
 bool lint_is_param(struct Linter* l, int fid, int tok) {
     let ast = l.ast;
     let pstart = (int)ast.fn_param_start[fid];
@@ -173,6 +185,18 @@ void lint_st_push(struct Linter* l, int sid, int depth) {
     l.st_len = l.st_len + 1;
 }
 
+void lint_maybe_count_guard(struct Linter* l, int sid, int depth) {
+    if (depth != 0) {
+        return;
+    }
+    if ((int)l.ast.stmt_c[sid] >= 0) {
+        return;
+    }
+    if (lint_block_ends_return(l, (int)l.ast.stmt_b[sid])) {
+        l.total_asserts = l.total_asserts + 1;
+    }
+}
+
 void lint_check_stmt(struct Linter* l, int fid, bool is_main, int sid, int depth) {
     let ast = l.ast;
     let k = (int)ast.stmt_kind[sid];
@@ -188,6 +212,7 @@ void lint_check_stmt(struct Linter* l, int fid, bool is_main, int sid, int depth
         return;
     }
     if (k == 4) {
+        lint_maybe_count_guard(l, sid, depth);
         lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]);
         lint_st_push(l, (int)ast.stmt_c[sid], depth + 1);
         lint_st_push(l, (int)ast.stmt_b[sid], depth + 1);
@@ -227,6 +252,12 @@ void lint_check_fn(struct Linter* l, int fid) {
     let body_lines = lint_count_newlines(file_source(l.files, ff), os, ce, ce - os + 1) + 1;
     if (body_lines > 60) {
         lint_report(l, ff, fs, "function body exceeds 60 lines");
+    }
+    if (body_lines > 15) {
+        l.nontrivial_fns = l.nontrivial_fns + 1;
+        if (l.first_nontrivial_fn < 0) {
+            l.first_nontrivial_fn = fid;
+        }
     }
     l.st_len = 0;
     lint_st_push(l, (int)ast.fn_body_first[fid], 0);
@@ -355,6 +386,17 @@ void lint_check_cycles(struct Linter* l) {
     fail_steps("lint cycles", limit_functions());
 }
 
+void lint_check_assert_density(struct Linter* l) {
+    if (l.nontrivial_fns == 0) {
+        return;
+    }
+    if (l.total_asserts >= l.nontrivial_fns * 2) {
+        return;
+    }
+    let nf = l.first_nontrivial_fn;
+    lint_report(l, (int)l.ast.fn_file[nf], (int)l.ast.fn_start[nf], "assertion/guard density below 2 per non-trivial function (Rule 5)");
+}
+
 int lint_run_all(struct Linter* l) {
     let ast = l.ast;
     let i = 0;
@@ -363,6 +405,7 @@ int lint_run_all(struct Linter* l) {
         steps = steps + 1;
         if (i >= ast.fn_len) {
             lint_check_cycles(l);
+            lint_check_assert_density(l);
             return l.violations;
         }
         if ((int)ast.fn_is_extern[i] == 0) {

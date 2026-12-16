@@ -23,6 +23,7 @@ compiler/x64_rt_linux.k
 compiler/x64_rt_win.k
 compiler/fmt_elf.k
 compiler/fmt_pe.k
+compiler/debug_dump.k
 compiler/driver.k
 compiler/cli.k
 compiler/main.k
