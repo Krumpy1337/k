@@ -1,5 +1,5 @@
 int x_reg_arg(int target, int idx) {
-    if (target == 2) {
+    if (target == 2 || target == 3) {
         if (idx == 0) { return 1; }
         if (idx == 1) { return 2; }
         if (idx == 2) { return 8; }
@@ -14,7 +14,7 @@ int x_reg_arg(int target, int idx) {
 }
 
 int x_reg_scratch(int target) {
-    if (target == 2) {
+    if (target == 2 || target == 3) {
         return 10;
     }
     return 7;

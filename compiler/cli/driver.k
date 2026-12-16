@@ -50,6 +50,11 @@ int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* toke
         out_text(err, "error: missing `main` function for executable build\n");
         return 1;
     }
+    if (target == 3) {
+        x.entry_off = (int)x.fn_pos[x.main_fn];
+        fmt_emit_uefi_pe64(&x, out);
+        return x.had_error;
+    }
     if (target == 2) {
         x_emit_win_runtime(&x);
         fmt_emit_pe64(&x, out);

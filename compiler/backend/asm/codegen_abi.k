@@ -59,14 +59,14 @@ int cg_fresh_label(struct Codegen* cg) {
 }
 
 int abi_reg_count(int target) {
-    if (target == 2) {
+    if (target == 2 || target == 3) {
         return 4;
     }
     return 6;
 }
 
 int abi_shadow(int target) {
-    if (target == 2) {
+    if (target == 2 || target == 3) {
         return 32;
     }
     return 0;

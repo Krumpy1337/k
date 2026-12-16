@@ -205,6 +205,8 @@ int parse_target_arg(struct Files* files, int index) {
     if (arg_is(files, index, "krumpyos-x86_64")) { return 1; }
     if (arg_is(files, index, "x86_64-windows")) { return 2; }
     if (arg_is(files, index, "windows-x86_64")) { return 2; }
+    if (arg_is(files, index, "x86_64-uefi")) { return 3; }
+    if (arg_is(files, index, "uefi-x86_64")) { return 3; }
     return -1;
 }
 

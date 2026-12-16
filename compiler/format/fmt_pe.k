@@ -59,7 +59,7 @@ void pe_emit_dos_coff(struct Out* out) {
     out_u16(out, 34);
 }
 
-void pe_emit_opt_hdr(struct Out* out, int entry_rva, int text_sz, int img_sz, int idt_rva, int iat_rva) {
+void pe_emit_opt_hdr_sub(struct Out* out, int entry_rva, int text_sz, int img_sz, int idt_rva, int iat_rva, int subsys) {
     out_u16(out, 523);
     out_byte(out, 1);
     out_byte(out, 0);
@@ -81,8 +81,8 @@ void pe_emit_opt_hdr(struct Out* out, int entry_rva, int text_sz, int img_sz, in
     out_u32(out, img_sz);
     out_u32(out, 512);
     out_u32(out, 0);
-    out_u16(out, 3);
-    out_u16(out, 352);
+    out_u16(out, subsys);
+    if (subsys == 10) { out_u16(out, 0); } else { out_u16(out, 352); }
     out_u64(out, 1048576);
     out_u64(out, 65536);
     out_u64(out, 1048576);
@@ -91,11 +91,15 @@ void pe_emit_opt_hdr(struct Out* out, int entry_rva, int text_sz, int img_sz, in
     out_u32(out, 16);
     out_u64(out, 0);
     out_u32(out, idt_rva);
-    out_u32(out, 40);
+    if (idt_rva != 0) { out_u32(out, 40); } else { out_u32(out, 0); }
     out_zeros(out, 80);
     out_u32(out, iat_rva);
-    out_u32(out, 96);
+    if (iat_rva != 0) { out_u32(out, 96); } else { out_u32(out, 0); }
     out_zeros(out, 24);
+}
+
+void pe_emit_opt_hdr(struct Out* out, int entry_rva, int text_sz, int img_sz, int idt_rva, int iat_rva) {
+    pe_emit_opt_hdr_sub(out, entry_rva, text_sz, img_sz, idt_rva, iat_rva, 3);
 }
 
 void pe_emit_sec_hdr(struct Out* out, char* name, int vsz, int rva, int rsz, int rptr, int ch) {
@@ -191,5 +195,32 @@ void fmt_emit_pe64(struct X64* x, struct Out* out) {
     out_zeros(out, 4);
     pe_emit_hn_table(out);
     out_zeros(out, rdata_rsz - (out.len - rdata_start));
+    out_zeros(out, 512);
+}
+
+void fmt_emit_uefi_pe64(struct X64* x, struct Out* out) {
+    let text_rva = 4096;
+    let text_vsz = x.code_len;
+    let text_rsz = align_up(text_vsz, 512);
+    let rdata_rva = align_up(text_rva + text_vsz, 4096);
+    let rdata_vsz = align_up(x.rodata_len + 1, 16);
+    let rdata_rsz = align_up(rdata_vsz, 512);
+    let data_rva = align_up(rdata_rva + rdata_vsz, 4096);
+    let data_vsz = 4096 + align_up(x.ast.bss_size, 4096);
+    let img_sz = data_rva + data_vsz;
+
+    x_patch_all(x, text_rva, rdata_rva, data_rva, 0);
+
+    pe_emit_dos_coff(out);
+    pe_emit_opt_hdr_sub(out, text_rva + x.entry_off, text_rsz, img_sz, 0, 0, 10);
+    pe_emit_sec_hdr(out, ".text", text_vsz, text_rva, text_rsz, 512, 1610612768);
+    pe_emit_sec_hdr(out, ".rdata", rdata_vsz, rdata_rva, rdata_rsz, 512 + text_rsz, 1073741888);
+    pe_emit_sec_hdr(out, ".data", data_vsz, data_rva, 512, 512 + text_rsz + rdata_rsz, -1073741760);
+
+    out_zeros(out, 512 - out.len);
+    out_copy_bytes(out, x.code, x.code_len);
+    out_zeros(out, text_rsz - x.code_len);
+    out_copy_bytes(out, x.rodata, x.rodata_len);
+    out_zeros(out, rdata_rsz - x.rodata_len);
     out_zeros(out, 512);
 }
