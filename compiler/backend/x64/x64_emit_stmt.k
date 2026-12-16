@@ -17,10 +17,36 @@ void x_emit_jz(struct X64* x, int lbl) {
     x.stack_depth = x.stack_depth - 1;
 }
 
+bool x_try_local_inc(struct X64* x, int lhs, int rhs) {
+    let ast = x.ast;
+    if ((int)ast.expr_kind[rhs] != 8) { return false; }
+    let op = (int)ast.expr_a[rhs];
+    if (op != 22 && op != 23) { return false; }
+    let rl = (int)ast.expr_b[rhs];
+    let rr = (int)ast.expr_c[rhs];
+    if ((int)ast.expr_kind[rl] != 5 || (int)ast.expr_kind[rr] != 1) { return false; }
+    let lid = (int)ast.expr_a[lhs];
+    if ((int)ast.expr_a[rl] != lid) { return false; }
+    if (ast_type_size(ast, (int)ast.local_type[lid]) != 8) { return false; }
+    let imm = (int)ast.expr_a[rr];
+    if (imm < -128 || imm > 127) { return false; }
+    let disp = 0 - (int)ast.local_offset[lid];
+    if (disp < -128 || disp > 127) { return false; }
+    x_u8(x, 72);
+    x_u8(x, 131);
+    if (op == 22) { x_u8(x, 69); } else { x_u8(x, 109); }
+    x_u8(x, disp & 255);
+    x_u8(x, imm & 255);
+    return true;
+}
+
 void x_emit_assign(struct X64* x, int lhs, int rhs) {
     let ast = x.ast;
     let lk = (int)ast.expr_kind[lhs];
     if (lk == 5) {
+        if (x_try_local_inc(x, lhs, rhs)) {
+            return;
+        }
         x_emit_expr(x, rhs, 0);
         x_pop_r(x, 0);
         x.stack_depth = x.stack_depth - 1;

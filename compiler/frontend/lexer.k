@@ -227,6 +227,22 @@ int keyword_kind(u8* source, int start, int count) {
 }
 
 int punct_pair(int value, int next) {
+    if (value == 43) {
+        if (next == 61) { return 54; }
+        return 22;
+    }
+    if (value == 45) {
+        if (next == 61) { return 55; }
+        return 23;
+    }
+    if (value == 42) {
+        if (next == 61) { return 56; }
+        return 24;
+    }
+    if (value == 47) {
+        if (next == 61) { return 57; }
+        return 25;
+    }
     if (value == 61) {
         if (next == 61) { return 27; }
         return 26;
@@ -257,10 +273,6 @@ int punct_pair(int value, int next) {
 }
 
 int punct_single(int value) {
-    if (value == 43) { return 22; }
-    if (value == 45) { return 23; }
-    if (value == 42) { return 24; }
-    if (value == 47) { return 25; }
     if (value == 37) { return 50; }
     if (value == 94) { return 35; }
     if (value == 126) { return 36; }
@@ -285,6 +297,9 @@ int punct_width(int kind) {
     if (kind == 38) { return 2; }
     if (kind == 52) { return 2; }
     if (kind == 53) { return 2; }
+    if (kind >= 54) {
+        if (kind <= 57) { return 2; }
+    }
     return 1;
 }
 

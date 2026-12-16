@@ -171,10 +171,29 @@ void p_parse_return(struct Parser* p) {
     p_blk_append(p, ast_new_stmt(p.ast, 6, expr, 0, 0, 0, tok));
 }
 
+int p_compound_op(int k) {
+    if (k == 54) { return 22; }
+    if (k == 55) { return 23; }
+    if (k == 56) { return 24; }
+    if (k == 57) { return 25; }
+    return 0;
+}
+
 void p_parse_expr_or_assign(struct Parser* p) {
     let tok = p.pos;
     let lhs = p_parse_expr(p);
     if (p.had_error != 0) {
+        return;
+    }
+    let cop = p_compound_op(p_kind(p));
+    if (cop != 0) {
+        let otok = p.pos;
+        p.pos = p.pos + 1;
+        let rhs = p_parse_expr(p);
+        if (p.had_error != 0) { return; }
+        if (p_expect(p, 39, "expected ';' after compound assignment") == false) { return; }
+        let combined = ast_new_expr(p.ast, 8, cop, lhs, rhs, otok);
+        p_blk_append(p, ast_new_stmt(p.ast, 3, lhs, combined, 0, 0, tok));
         return;
     }
     if (p_kind(p) == 26) {
