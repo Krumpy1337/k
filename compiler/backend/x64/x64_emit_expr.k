@@ -611,6 +611,12 @@ void x_emit_sc_end(struct X64* x, int l_end) {
 
 void x_finish_node(struct X64* x, int id, int flag) {
     let ek = (int)x.ast.expr_kind[id];
+    if (ek == 14) {
+        x_lea_rip(x, 0, 2, (int)x.ast.expr_a[id]);
+        x_push_r(x, 0);
+        x.stack_depth = x.stack_depth + 1;
+        return;
+    }
     if (ek == 13) {
         x_finish_global(x, id, flag);
         return;

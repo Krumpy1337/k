@@ -208,7 +208,8 @@ void sema_finish_ident(struct Sema* s, int id) {
     }
     let fid = sema_find_fn(s, tok);
     if (fid >= 0) {
-        ast.expr_a[id] = (u64)0 - (u64)2;
+        ast.expr_kind[id] = (u64)14;
+        ast.expr_a[id] = (u64)fid;
         ast.expr_type[id] = (u64)ty_u64();
         return;
     }
