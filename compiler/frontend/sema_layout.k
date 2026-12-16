@@ -243,6 +243,7 @@ int sema_find_builtin(struct Sema* s, int tok) {
     if (span_is_text(s.files, f, st, en, "inl")) { return -32; }
     if (span_is_text(s.files, f, st, en, "lgdt")) { return -33; }
     if (span_is_text(s.files, f, st, en, "ltr")) { return -34; }
+    if (span_is_text(s.files, f, st, en, "call_fn")) { return -35; }
     return 0;
 }
 
@@ -255,6 +256,7 @@ int sema_builtin_ret(int bid) {
     if (bid == -26) { return ty_u64(); }
     if (bid == -30) { return ty_u16(); }
     if (bid == -32) { return ty_u32(); }
+    if (bid == -35) { return ty_u64(); }
     return ty_void();
 }
 

@@ -7,7 +7,9 @@ char* pe_import_name(int idx) {
     if (idx == 5) { return "GetFileSizeEx"; }
     if (idx == 6) { return "CloseHandle"; }
     if (idx == 7) { return "VirtualAlloc"; }
-    return "ExitProcess";
+    if (idx == 8) { return "ExitProcess"; }
+    if (idx == 9) { return "LoadLibraryA"; }
+    return "GetProcAddress";
 }
 
 int pe_import_name_len(int idx) {
@@ -19,7 +21,9 @@ int pe_import_name_len(int idx) {
     if (idx == 5) { return 13; }
     if (idx == 6) { return 11; }
     if (idx == 7) { return 12; }
-    return 11;
+    if (idx == 8) { return 11; }
+    if (idx == 9) { return 12; }
+    return 14;
 }
 
 int pe_hn_offset(int idx) {
@@ -90,7 +94,7 @@ void pe_emit_opt_hdr(struct Out* out, int entry_rva, int text_sz, int img_sz, in
     out_u32(out, 40);
     out_zeros(out, 80);
     out_u32(out, iat_rva);
-    out_u32(out, 80);
+    out_u32(out, 96);
     out_zeros(out, 24);
 }
 
@@ -114,7 +118,7 @@ void pe_emit_thunk_table(struct Out* out, int hn_base_rva) {
     let steps = 0;
     while (steps < limit_ptr_depth()) {
         steps = steps + 1;
-        if (i >= 9) {
+        if (i >= 11) {
             out_u64(out, 0);
             return;
         }
@@ -129,7 +133,7 @@ void pe_emit_hn_table(struct Out* out) {
     let steps = 0;
     while (steps < limit_ptr_depth()) {
         steps = steps + 1;
-        if (i >= 9) {
+        if (i >= 11) {
             return;
         }
         out_u16(out, 0);
@@ -150,11 +154,11 @@ void fmt_emit_pe64(struct X64* x, struct Out* out) {
     let rdata_rva = align_up(text_rva + text_vsz, 4096);
     let ro_aligned = align_up(x.rodata_len, 16);
     let iat_rva = rdata_rva + ro_aligned;
-    let ilt_rva = iat_rva + 80;
-    let idt_rva = ilt_rva + 80;
+    let ilt_rva = iat_rva + 96;
+    let idt_rva = ilt_rva + 96;
     let dll_rva = idt_rva + 40;
     let hn_rva = dll_rva + 16;
-    let rdata_vsz = ro_aligned + 80 + 80 + 40 + 16 + pe_hn_offset(9);
+    let rdata_vsz = ro_aligned + 96 + 96 + 40 + 16 + pe_hn_offset(11);
     let rdata_rsz = align_up(rdata_vsz, 512);
     let data_rva = align_up(rdata_rva + rdata_vsz, 4096);
     let data_vsz = 4096 + align_up(x.ast.bss_size, 4096);

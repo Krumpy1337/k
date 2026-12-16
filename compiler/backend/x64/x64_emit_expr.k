@@ -10,6 +10,8 @@ int x_rt_id_for_tok(struct X64* x, int tok) {
     if (span_is_text(x.files, f, s, e, "k_rt_write")) { return 5; }
     if (span_is_text(x.files, f, s, e, "k_rt_exit")) { return 6; }
     if (span_is_text(x.files, f, s, e, "k_rt_panic")) { return 7; }
+    if (span_is_text(x.files, f, s, e, "k_rt_dlopen")) { return 8; }
+    if (span_is_text(x.files, f, s, e, "k_rt_dlsym")) { return 9; }
     return -1;
 }
 
@@ -69,6 +71,34 @@ void x_pop_reg_fwd(struct X64* x, int count) {
         i = i + 1;
     }
     fail_steps("x64 pop fwd", limit_params());
+}
+
+void x_emit_call_indirect(struct X64* x, int argc, int padded) {
+    let cargs = argc - 1;
+    let regc = abi_reg_count(x.target);
+    let on_stack = 0;
+    if (cargs > regc) {
+        on_stack = cargs - regc;
+    }
+    if (on_stack == 0) {
+        x_pop_reg_rev(x, cargs);
+        x_pop_r(x, 0);
+    } else {
+        x_reverse_args(x, argc);
+        x_pop_r(x, 0);
+        x_pop_reg_fwd(x, regc);
+    }
+    let shadow = abi_shadow(x.target);
+    if (shadow != 0) {
+        x_sub_ri32(x, 4, shadow);
+    }
+    x_u8(x, 255);
+    x_u8(x, 208);
+    let release = (on_stack + padded) * 8 + shadow;
+    if (release != 0) {
+        x_add_ri32(x, 4, release);
+    }
+    x.stack_depth = x.stack_depth - argc - padded;
 }
 
 void x_emit_call_target(struct X64* x, int fid, int tok, int argc, int padded) {
@@ -288,15 +318,21 @@ void x_visit_call(struct X64* x, int id) {
         return;
     }
     if (bid <= -11) {
-        x_ek_push(x, 2, id, 0);
-        x_push_args_rev(x, (int)ast.expr_a[id]);
-        return;
+        if (bid != -35) {
+            x_ek_push(x, 2, id, 0);
+            x_push_args_rev(x, (int)ast.expr_a[id]);
+            return;
+        }
+    }
+    let eff_argc = argc;
+    if (bid == -35) {
+        eff_argc = argc - 1;
     }
     let padded = 0;
     let regc = abi_reg_count(x.target);
     let on_stack = 0;
-    if (argc > regc) {
-        on_stack = argc - regc;
+    if (eff_argc > regc) {
+        on_stack = eff_argc - regc;
     }
     if (((x.stack_depth + on_stack) & 1) == 1) {
         x_sub_ri32(x, 4, 8);
@@ -437,6 +473,12 @@ void x_finish_call_idx_field(struct X64* x, int id, int k, int flag) {
         let fid = (int)ast.expr_c[id];
         if (fid == -28) {
             x_emit_assert_check(x, (int)ast.expr_tok[id]);
+            return;
+        }
+        if (fid == -35) {
+            x_emit_call_indirect(x, (int)ast.expr_b[id], flag);
+            x_push_r(x, 0);
+            x.stack_depth = x.stack_depth + 1;
             return;
         }
         if (fid <= -11) {

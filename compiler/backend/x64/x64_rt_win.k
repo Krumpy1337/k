@@ -333,6 +333,17 @@ void x_rt_win_write_file(struct X64* x) {
     x_epilogue(x);
 }
 
+void x_rt_win_dl(struct X64* x) {
+    x.rt_pos[8] = (u64)x.code_len;
+    x_prologue(x, 32);
+    x_call_iat(x, 9);
+    x_epilogue(x);
+    x.rt_pos[9] = (u64)x.code_len;
+    x_prologue(x, 32);
+    x_call_iat(x, 10);
+    x_epilogue(x);
+}
+
 void x_emit_win_runtime(struct X64* x) {
     x_rt_win_entry_and_simple(x);
     x_rt_win_write(x);
@@ -340,4 +351,5 @@ void x_emit_win_runtime(struct X64* x) {
     x_rt_win_argv(x);
     x_rt_win_read_file(x);
     x_rt_win_write_file(x);
+    x_rt_win_dl(x);
 }
