@@ -11,9 +11,8 @@ void x_sk_push(struct X64* x, int kind, int a, int b) {
 void x_emit_jz(struct X64* x, int lbl) {
     x_pop_r(x, 0);
     x_u8(x, 72);
-    x_u8(x, 131);
-    x_u8(x, 248);
-    x_u8(x, 0);
+    x_u8(x, 133);
+    x_u8(x, 192);
     x_je_label(x, lbl);
     x.stack_depth = x.stack_depth - 1;
 }
@@ -195,6 +194,7 @@ void x_emit_fn(struct X64* x, int fid) {
         x.main_fn = fid;
     }
     x.fn_pos[fid] = (u64)x.code_len;
+    x.last_push_rax = -1;
     x.return_label = x_fresh_label(x);
     x_prologue(x, (int)ast.fn_frame_size[fid]);
     x_spill_params(x, fid);

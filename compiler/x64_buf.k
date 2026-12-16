@@ -10,6 +10,7 @@ struct X64 {
     int stack_depth;
     int entry_off;
     int main_fn;
+    int last_push_rax;
 
     u8* code;
     int code_len;
@@ -71,6 +72,7 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.stack_depth = 0;
     x.entry_off = 0;
     x.main_fn = -1;
+    x.last_push_rax = -1;
 
     x64_init_tables(x, arena);
 
@@ -131,6 +133,7 @@ int x_fresh_label(struct X64* x) {
 
 void x_mark_label(struct X64* x, int id) {
     x.label_pos[id] = (u64)x.code_len;
+    x.last_push_rax = -1;
 }
 
 void x_add_fix(struct X64* x, int off, int kind, int target) {

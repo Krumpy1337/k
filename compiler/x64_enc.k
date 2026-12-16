@@ -43,9 +43,23 @@ void x_push_r(struct X64* x, int reg) {
         x_u8(x, 65);
     }
     x_u8(x, 80 + (reg & 7));
+    if (reg == 0) {
+        x.last_push_rax = x.code_len;
+    } else {
+        x.last_push_rax = -1;
+    }
 }
 
 void x_pop_r(struct X64* x, int reg) {
+    if (x.last_push_rax == x.code_len) {
+        x.code_len = x.code_len - 1;
+        x.last_push_rax = -1;
+        if (reg != 0) {
+            x_mov_rr(x, reg, 0);
+        }
+        return;
+    }
+    x.last_push_rax = -1;
     if (reg >= 8) {
         x_u8(x, 65);
     }
@@ -59,6 +73,27 @@ void x_mov_rr(struct X64* x, int dst, int src) {
 }
 
 void x_mov_ri64(struct X64* x, int reg, int imm) {
+    if (imm == 0) {
+        x_rex_opt(x, reg, reg);
+        x_u8(x, 49);
+        x_u8(x, 192 + ((reg & 7) * 8) + (reg & 7));
+        return;
+    }
+    if (imm > 0) {
+        if (imm <= 2147483647) {
+            x_mov_ri32(x, reg, imm);
+            return;
+        }
+    }
+    if (imm >= -2147483648) {
+        if (imm < 0) {
+            x_rex(x, 1, 0, reg);
+            x_u8(x, 199);
+            x_u8(x, 192 + (reg & 7));
+            x_u32(x, imm);
+            return;
+        }
+    }
     x_rex(x, 1, 0, reg);
     x_u8(x, 184 + (reg & 7));
     x_u64(x, imm);
@@ -86,6 +121,14 @@ void x_push_imm(struct X64* x, int imm) {
 
 void x_add_ri32(struct X64* x, int reg, int imm) {
     x_rex(x, 1, 0, reg);
+    if (imm >= -128) {
+        if (imm <= 127) {
+            x_u8(x, 131);
+            x_u8(x, 192 + (reg & 7));
+            x_u8(x, imm & 255);
+            return;
+        }
+    }
     x_u8(x, 129);
     x_u8(x, 192 + (reg & 7));
     x_u32(x, imm);
@@ -93,6 +136,14 @@ void x_add_ri32(struct X64* x, int reg, int imm) {
 
 void x_sub_ri32(struct X64* x, int reg, int imm) {
     x_rex(x, 1, 0, reg);
+    if (imm >= -128) {
+        if (imm <= 127) {
+            x_u8(x, 131);
+            x_u8(x, 232 + (reg & 7));
+            x_u8(x, imm & 255);
+            return;
+        }
+    }
     x_u8(x, 129);
     x_u8(x, 232 + (reg & 7));
     x_u32(x, imm);
@@ -105,11 +156,22 @@ void x_imul_ri32(struct X64* x, int reg, int imm) {
     x_u32(x, imm);
 }
 
+void x_rbp_modrm(struct X64* x, int reg, int disp) {
+    if (disp >= -128) {
+        if (disp <= 127) {
+            x_u8(x, 69 + ((reg & 7) * 8));
+            x_u8(x, disp & 255);
+            return;
+        }
+    }
+    x_u8(x, 133 + ((reg & 7) * 8));
+    x_u32(x, disp);
+}
+
 void x_lea_rbp(struct X64* x, int reg, int disp) {
     x_rex(x, 1, reg, 5);
     x_u8(x, 141);
-    x_u8(x, 133 + ((reg & 7) * 8));
-    x_u32(x, disp);
+    x_rbp_modrm(x, reg, disp);
 }
 
 void x_lea_rip(struct X64* x, int reg, int kind, int target) {
@@ -124,15 +186,13 @@ void x_mov_rbp_load(struct X64* x, int sz, bool is_signed, int disp) {
     if (sz == 1) {
         x_u8(x, 15);
         x_u8(x, 182);
-        x_u8(x, 133);
-        x_u32(x, disp);
+        x_rbp_modrm(x, 0, disp);
         return;
     }
     if (sz == 2) {
         x_u8(x, 15);
         x_u8(x, 183);
-        x_u8(x, 133);
-        x_u32(x, disp);
+        x_rbp_modrm(x, 0, disp);
         return;
     }
     if (sz == 4) {
@@ -142,40 +202,34 @@ void x_mov_rbp_load(struct X64* x, int sz, bool is_signed, int disp) {
         } else {
             x_u8(x, 139);
         }
-        x_u8(x, 133);
-        x_u32(x, disp);
+        x_rbp_modrm(x, 0, disp);
         return;
     }
     x_u8(x, 72);
     x_u8(x, 139);
-    x_u8(x, 133);
-    x_u32(x, disp);
+    x_rbp_modrm(x, 0, disp);
 }
 
 void x_mov_rbp_store(struct X64* x, int sz, int disp) {
     if (sz == 1) {
         x_u8(x, 136);
-        x_u8(x, 133);
-        x_u32(x, disp);
+        x_rbp_modrm(x, 0, disp);
         return;
     }
     if (sz == 2) {
         x_u8(x, 102);
         x_u8(x, 137);
-        x_u8(x, 133);
-        x_u32(x, disp);
+        x_rbp_modrm(x, 0, disp);
         return;
     }
     if (sz == 4) {
         x_u8(x, 137);
-        x_u8(x, 133);
-        x_u32(x, disp);
+        x_rbp_modrm(x, 0, disp);
         return;
     }
     x_u8(x, 72);
     x_u8(x, 137);
-    x_u8(x, 133);
-    x_u32(x, disp);
+    x_rbp_modrm(x, 0, disp);
 }
 
 void x_mov_mem_load(struct X64* x, int sz, bool is_signed, int base) {
