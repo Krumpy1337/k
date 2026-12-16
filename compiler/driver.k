@@ -64,6 +64,23 @@ int driver_run(struct Arena* arena, struct Files* files, struct Out* out, struct
     if (emit_asm == 0) {
         return 0;
     }
+    if (emit_asm == 2) {
+        struct X64 x;
+        x64_init(&x, arena, &ast, &tokens, files, err, target);
+        x_emit_all_fns(&x);
+        if (x.main_fn < 0) {
+            out_text(err, "error: missing `main` function for executable build\n");
+            return 1;
+        }
+        if (target == 2) {
+            x_emit_win_runtime(&x);
+            fmt_emit_pe64(&x, out);
+            return x.had_error;
+        }
+        x_emit_linux_runtime(&x);
+        fmt_emit_elf64(&x, out);
+        return x.had_error;
+    }
     struct Codegen cg;
     cg_init(&cg, arena, &ast, &tokens, files, out, err, target);
     cg_emit_all(&cg);

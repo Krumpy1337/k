@@ -232,7 +232,7 @@ int cli_load_or_target(struct Files* files, int index, int cur_target) {
     return cur_target;
 }
 
-int command_compile(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc) {
+int command_compile(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc, int emit_mode) {
     let target = 0;
     let out_arg = -1;
     let i = 2;
@@ -240,7 +240,7 @@ int command_compile(struct Arena* arena, struct Files* files, struct Out* out, s
     while (steps < limit_source_files()) {
         steps = steps + 1;
         if (i >= argc) {
-            return finish_compile(arena, files, out, err, target, out_arg);
+            return finish_compile(arena, files, out, err, target, out_arg, emit_mode);
         }
         if (arg_is(files, i, "-o")) {
             out_arg = i + 1;
@@ -258,14 +258,14 @@ int command_compile(struct Arena* arena, struct Files* files, struct Out* out, s
     return 1;
 }
 
-int finish_compile(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int target, int out_arg) {
+int finish_compile(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int target, int out_arg, int emit_mode) {
     if (files.len == 0) {
         return fail_usage();
     }
     if (out_arg < 0) {
         return fail_usage();
     }
-    let rc = driver_run(arena, files, out, err, target, 1);
+    let rc = driver_run(arena, files, out, err, target, emit_mode);
     out_flush(err);
     if (rc != 0) {
         return rc;
@@ -280,7 +280,7 @@ int finish_compile(struct Arena* arena, struct Files* files, struct Out* out, st
 }
 
 int fail_usage() {
-    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k compile <srcs...> -o <out.s> [target]\n");
+    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target]\n");
     return 2;
 }
 
@@ -304,7 +304,12 @@ int cli_run(int base) {
     }
     if (arg_is(&files, 1, "compile")) {
         if (argc >= 5) {
-            return command_compile(&arena, &files, &out, &err, argc);
+            return command_compile(&arena, &files, &out, &err, argc, 1);
+        }
+    }
+    if (arg_is(&files, 1, "build")) {
+        if (argc >= 5) {
+            return command_compile(&arena, &files, &out, &err, argc, 2);
         }
     }
     if (arg_is(&files, 1, "lex")) {

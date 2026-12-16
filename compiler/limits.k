@@ -85,3 +85,19 @@ int limit_ptr_depth() {
 int limit_int_digits() {
     return 24;
 }
+
+int limit_code_bytes() {
+    return 4194304;
+}
+
+int limit_rodata_bytes() {
+    return 1048576;
+}
+
+int limit_labels() {
+    return 131072;
+}
+
+int limit_fixups() {
+    return 262144;
+}

@@ -1,0 +1,356 @@
+int x_reg_arg(int target, int idx) {
+    if (target == 2) {
+        if (idx == 0) { return 1; }
+        if (idx == 1) { return 2; }
+        if (idx == 2) { return 8; }
+        return 9;
+    }
+    if (idx == 0) { return 7; }
+    if (idx == 1) { return 6; }
+    if (idx == 2) { return 2; }
+    if (idx == 3) { return 1; }
+    if (idx == 4) { return 8; }
+    return 9;
+}
+
+int x_reg_scratch(int target) {
+    if (target == 2) {
+        return 10;
+    }
+    return 7;
+}
+
+void x_rex(struct X64* x, int w, int r, int b) {
+    let v = 64;
+    if (w != 0) { v = v + 8; }
+    if (r >= 8) { v = v + 4; }
+    if (b >= 8) { v = v + 1; }
+    x_u8(x, v);
+}
+
+void x_rex_opt(struct X64* x, int r, int b) {
+    if (r >= 8) {
+        x_rex(x, 0, r, b);
+        return;
+    }
+    if (b >= 8) {
+        x_rex(x, 0, r, b);
+    }
+}
+
+void x_push_r(struct X64* x, int reg) {
+    if (reg >= 8) {
+        x_u8(x, 65);
+    }
+    x_u8(x, 80 + (reg & 7));
+}
+
+void x_pop_r(struct X64* x, int reg) {
+    if (reg >= 8) {
+        x_u8(x, 65);
+    }
+    x_u8(x, 88 + (reg & 7));
+}
+
+void x_mov_rr(struct X64* x, int dst, int src) {
+    x_rex(x, 1, src, dst);
+    x_u8(x, 137);
+    x_u8(x, 192 + ((src & 7) * 8) + (dst & 7));
+}
+
+void x_mov_ri64(struct X64* x, int reg, int imm) {
+    x_rex(x, 1, 0, reg);
+    x_u8(x, 184 + (reg & 7));
+    x_u64(x, imm);
+}
+
+void x_mov_ri32(struct X64* x, int reg, int imm) {
+    if (reg >= 8) {
+        x_u8(x, 65);
+    }
+    x_u8(x, 184 + (reg & 7));
+    x_u32(x, imm);
+}
+
+void x_push_imm(struct X64* x, int imm) {
+    if (imm >= -128) {
+        if (imm <= 127) {
+            x_u8(x, 106);
+            x_u8(x, imm & 255);
+            return;
+        }
+    }
+    x_mov_ri64(x, 0, imm);
+    x_push_r(x, 0);
+}
+
+void x_add_ri32(struct X64* x, int reg, int imm) {
+    x_rex(x, 1, 0, reg);
+    x_u8(x, 129);
+    x_u8(x, 192 + (reg & 7));
+    x_u32(x, imm);
+}
+
+void x_sub_ri32(struct X64* x, int reg, int imm) {
+    x_rex(x, 1, 0, reg);
+    x_u8(x, 129);
+    x_u8(x, 232 + (reg & 7));
+    x_u32(x, imm);
+}
+
+void x_imul_ri32(struct X64* x, int reg, int imm) {
+    x_rex(x, 1, reg, reg);
+    x_u8(x, 105);
+    x_u8(x, 192 + ((reg & 7) * 8) + (reg & 7));
+    x_u32(x, imm);
+}
+
+void x_lea_rbp(struct X64* x, int reg, int disp) {
+    x_rex(x, 1, reg, 5);
+    x_u8(x, 141);
+    x_u8(x, 133 + ((reg & 7) * 8));
+    x_u32(x, disp);
+}
+
+void x_lea_rip(struct X64* x, int reg, int kind, int target) {
+    x_rex(x, 1, reg, 0);
+    x_u8(x, 141);
+    x_u8(x, 5 + ((reg & 7) * 8));
+    x_add_fix(x, x.code_len, kind, target);
+    x_u32(x, 0);
+}
+
+void x_mov_rbp_load(struct X64* x, int sz, bool is_signed, int disp) {
+    if (sz == 1) {
+        x_u8(x, 15);
+        x_u8(x, 182);
+        x_u8(x, 133);
+        x_u32(x, disp);
+        return;
+    }
+    if (sz == 2) {
+        x_u8(x, 15);
+        x_u8(x, 183);
+        x_u8(x, 133);
+        x_u32(x, disp);
+        return;
+    }
+    if (sz == 4) {
+        if (is_signed) {
+            x_u8(x, 72);
+            x_u8(x, 99);
+        } else {
+            x_u8(x, 139);
+        }
+        x_u8(x, 133);
+        x_u32(x, disp);
+        return;
+    }
+    x_u8(x, 72);
+    x_u8(x, 139);
+    x_u8(x, 133);
+    x_u32(x, disp);
+}
+
+void x_mov_rbp_store(struct X64* x, int sz, int disp) {
+    if (sz == 1) {
+        x_u8(x, 136);
+        x_u8(x, 133);
+        x_u32(x, disp);
+        return;
+    }
+    if (sz == 2) {
+        x_u8(x, 102);
+        x_u8(x, 137);
+        x_u8(x, 133);
+        x_u32(x, disp);
+        return;
+    }
+    if (sz == 4) {
+        x_u8(x, 137);
+        x_u8(x, 133);
+        x_u32(x, disp);
+        return;
+    }
+    x_u8(x, 72);
+    x_u8(x, 137);
+    x_u8(x, 133);
+    x_u32(x, disp);
+}
+
+void x_mov_mem_load(struct X64* x, int sz, bool is_signed, int base) {
+    if (sz == 1) {
+        x_rex_opt(x, 0, base);
+        x_u8(x, 15);
+        x_u8(x, 182);
+        x_u8(x, base & 7);
+        return;
+    }
+    if (sz == 2) {
+        x_rex_opt(x, 0, base);
+        x_u8(x, 15);
+        x_u8(x, 183);
+        x_u8(x, base & 7);
+        return;
+    }
+    if (sz == 4) {
+        if (is_signed) {
+            x_rex(x, 1, 0, base);
+            x_u8(x, 99);
+        } else {
+            x_rex_opt(x, 0, base);
+            x_u8(x, 139);
+        }
+        x_u8(x, base & 7);
+        return;
+    }
+    x_rex(x, 1, 0, base);
+    x_u8(x, 139);
+    x_u8(x, base & 7);
+}
+
+void x_mov_mem_store(struct X64* x, int sz, int base) {
+    if (sz == 1) {
+        x_rex_opt(x, 0, base);
+        x_u8(x, 136);
+        x_u8(x, base & 7);
+        return;
+    }
+    if (sz == 2) {
+        x_u8(x, 102);
+        x_rex_opt(x, 0, base);
+        x_u8(x, 137);
+        x_u8(x, base & 7);
+        return;
+    }
+    if (sz == 4) {
+        x_rex_opt(x, 0, base);
+        x_u8(x, 137);
+        x_u8(x, base & 7);
+        return;
+    }
+    x_rex(x, 1, 0, base);
+    x_u8(x, 137);
+    x_u8(x, base & 7);
+}
+
+void x_load_rsp(struct X64* x, int reg, int disp) {
+    x_rex(x, 1, reg, 4);
+    x_u8(x, 139);
+    x_u8(x, 132 + ((reg & 7) * 8));
+    x_u8(x, 36);
+    x_u32(x, disp);
+}
+
+void x_store_rsp(struct X64* x, int disp, int reg) {
+    x_rex(x, 1, reg, 4);
+    x_u8(x, 137);
+    x_u8(x, 132 + ((reg & 7) * 8));
+    x_u8(x, 36);
+    x_u32(x, disp);
+}
+
+void x_alu_rr(struct X64* x, int opcode, int dst, int src) {
+    x_rex(x, 1, src, dst);
+    x_u8(x, opcode);
+    x_u8(x, 192 + ((src & 7) * 8) + (dst & 7));
+}
+
+void x_imul_rr(struct X64* x, int dst, int src) {
+    x_rex(x, 1, dst, src);
+    x_u8(x, 15);
+    x_u8(x, 175);
+    x_u8(x, 192 + ((dst & 7) * 8) + (src & 7));
+}
+
+void x_div_r(struct X64* x, int reg, bool is_signed) {
+    if (is_signed) {
+        x_u8(x, 72);
+        x_u8(x, 153);
+        x_rex(x, 1, 0, reg);
+        x_u8(x, 247);
+        x_u8(x, 248 + (reg & 7));
+        return;
+    }
+    x_u8(x, 49);
+    x_u8(x, 210);
+    x_rex(x, 1, 0, reg);
+    x_u8(x, 247);
+    x_u8(x, 240 + (reg & 7));
+}
+
+void x_setcc_al(struct X64* x, int cc_byte) {
+    x_u8(x, 15);
+    x_u8(x, cc_byte);
+    x_u8(x, 192);
+    x_u8(x, 15);
+    x_u8(x, 182);
+    x_u8(x, 192);
+}
+
+void x_jmp_label(struct X64* x, int lbl) {
+    x_u8(x, 233);
+    x_add_fix(x, x.code_len, 1, lbl);
+    x_u32(x, 0);
+}
+
+void x_je_label(struct X64* x, int lbl) {
+    x_u8(x, 15);
+    x_u8(x, 132);
+    x_add_fix(x, x.code_len, 1, lbl);
+    x_u32(x, 0);
+}
+
+void x_jne_label(struct X64* x, int lbl) {
+    x_u8(x, 15);
+    x_u8(x, 133);
+    x_add_fix(x, x.code_len, 1, lbl);
+    x_u32(x, 0);
+}
+
+void x_call_rel(struct X64* x, int kind, int target) {
+    x_u8(x, 232);
+    x_add_fix(x, x.code_len, kind, target);
+    x_u32(x, 0);
+}
+
+void x_call_iat(struct X64* x, int slot) {
+    x_u8(x, 255);
+    x_u8(x, 21);
+    x_add_fix(x, x.code_len, 5, slot);
+    x_u32(x, 0);
+}
+
+void x_mov_rip_store(struct X64* x, int data_off, int reg) {
+    x_rex(x, 1, reg, 0);
+    x_u8(x, 137);
+    x_u8(x, 5 + ((reg & 7) * 8));
+    x_add_fix(x, x.code_len, 6, data_off);
+    x_u32(x, 0);
+}
+
+void x_mov_rip_load(struct X64* x, int reg, int data_off) {
+    x_rex(x, 1, reg, 0);
+    x_u8(x, 139);
+    x_u8(x, 5 + ((reg & 7) * 8));
+    x_add_fix(x, x.code_len, 6, data_off);
+    x_u32(x, 0);
+}
+
+void x_syscall(struct X64* x) {
+    x_u8(x, 15);
+    x_u8(x, 5);
+}
+
+void x_prologue(struct X64* x, int frame) {
+    x_push_r(x, 5);
+    x_mov_rr(x, 5, 4);
+    if (frame != 0) {
+        x_sub_ri32(x, 4, frame);
+    }
+}
+
+void x_epilogue(struct X64* x) {
+    x_u8(x, 201);
+    x_u8(x, 195);
+}

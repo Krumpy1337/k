@@ -1,0 +1,222 @@
+void x_sk_push(struct X64* x, int kind, int a, int b) {
+    if (x.sk_len >= limit_parse_stack()) {
+        fail_capacity("x64 stmt stack", limit_parse_stack());
+    }
+    x.sk_kind[x.sk_len] = (u64)kind;
+    x.sk_a[x.sk_len] = (u64)a;
+    x.sk_b[x.sk_len] = (u64)b;
+    x.sk_len = x.sk_len + 1;
+}
+
+void x_emit_jz(struct X64* x, int lbl) {
+    x_pop_r(x, 0);
+    x_u8(x, 72);
+    x_u8(x, 131);
+    x_u8(x, 248);
+    x_u8(x, 0);
+    x_je_label(x, lbl);
+    x.stack_depth = x.stack_depth - 1;
+}
+
+void x_emit_assign(struct X64* x, int lhs, int rhs) {
+    let sc = x_reg_scratch(x.target);
+    x_emit_expr(x, lhs, 1);
+    x_emit_expr(x, rhs, 0);
+    x_pop_r(x, 0);
+    x_pop_r(x, sc);
+    x.stack_depth = x.stack_depth - 2;
+    let ty = (int)x.ast.expr_type[lhs];
+    x_mov_mem_store(x, ast_type_size(x.ast, ty), sc);
+}
+
+void x_emit_if(struct X64* x, int sid) {
+    let ast = x.ast;
+    let l_else = x_fresh_label(x);
+    let l_end = x_fresh_label(x);
+    let el = (int)ast.stmt_c[sid];
+    let th = (int)ast.stmt_b[sid];
+    x_emit_expr(x, (int)ast.stmt_a[sid], 0);
+    if (el >= 0) {
+        x_emit_jz(x, l_else);
+        x_sk_push(x, 2, l_end, 0);
+        x_sk_push(x, 1, el, 0);
+        x_sk_push(x, 2, l_else, 0);
+        x_sk_push(x, 3, l_end, 0);
+        if (th >= 0) {
+            x_sk_push(x, 1, th, 0);
+        }
+        return;
+    }
+    x_emit_jz(x, l_end);
+    x_sk_push(x, 2, l_end, 0);
+    if (th >= 0) {
+        x_sk_push(x, 1, th, 0);
+    }
+}
+
+void x_emit_stmt_cf(struct X64* x, int sid, int k) {
+    let ast = x.ast;
+    if (k == 4) {
+        x_emit_if(x, sid);
+        return;
+    }
+    if (k == 5) {
+        let l_cond = x_fresh_label(x);
+        let l_end = x_fresh_label(x);
+        let bd = (int)ast.stmt_b[sid];
+        x_mark_label(x, l_cond);
+        x_emit_expr(x, (int)ast.stmt_a[sid], 0);
+        x_emit_jz(x, l_end);
+        x_sk_push(x, 2, l_end, 0);
+        x_sk_push(x, 3, l_cond, 0);
+        if (bd >= 0) {
+            x_sk_push(x, 1, bd, 0);
+        }
+        return;
+    }
+    if (k == 6) {
+        let ex = (int)ast.stmt_a[sid];
+        if (ex >= 0) {
+            x_emit_expr(x, ex, 0);
+            x_pop_r(x, 0);
+            x.stack_depth = x.stack_depth - 1;
+        } else {
+            x_mov_ri32(x, 0, 0);
+        }
+        x_jmp_label(x, x.return_label);
+        return;
+    }
+    if (k == 7) {
+        x_emit_expr(x, (int)ast.stmt_a[sid], 0);
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+        return;
+    }
+    let bd = (int)ast.stmt_a[sid];
+    if (bd >= 0) {
+        x_sk_push(x, 1, bd, 0);
+    }
+}
+
+void x_emit_one_stmt(struct X64* x, int sid) {
+    let ast = x.ast;
+    let k = (int)ast.stmt_kind[sid];
+    if (k == 1) {
+        x_emit_expr(x, (int)ast.stmt_a[sid], 0);
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+        let lid = (int)ast.stmt_b[sid];
+        let ty = (int)ast.local_type[lid];
+        x_mov_rbp_store(x, ast_type_size(ast, ty), 0 - (int)ast.local_offset[lid]);
+        return;
+    }
+    if (k == 2) {
+        return;
+    }
+    if (k == 3) {
+        x_emit_assign(x, (int)ast.stmt_a[sid], (int)ast.stmt_b[sid]);
+        return;
+    }
+    x_emit_stmt_cf(x, sid, k);
+}
+
+void x_spill_params(struct X64* x, int fid) {
+    let ast = x.ast;
+    let pstart = (int)ast.fn_param_start[fid];
+    let plen = (int)ast.fn_param_len[fid];
+    let regc = abi_reg_count(x.target);
+    let shadow = abi_shadow(x.target);
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_params()) {
+        steps = steps + 1;
+        if (i >= plen) {
+            return;
+        }
+        let pid = pstart + i;
+        let lid = (int)ast.param_local[pid];
+        if (i < regc) {
+            x_mov_rr(x, 0, x_reg_arg(x.target, i));
+        } else {
+            let soff = 16 + shadow + (i - regc) * 8;
+            x_mov_rbp_load(x, 8, false, soff);
+        }
+        let ty = (int)ast.local_type[lid];
+        x_mov_rbp_store(x, ast_type_size(ast, ty), 0 - (int)ast.local_offset[lid]);
+        i = i + 1;
+    }
+    fail_steps("x64 spill params", limit_params());
+}
+
+void x_dispatch_item(struct X64* x, int kind, int a) {
+    if (kind == 2) {
+        x_mark_label(x, a);
+        return;
+    }
+    if (kind == 3) {
+        x_jmp_label(x, a);
+        return;
+    }
+    let nxt = (int)x.ast.stmt_next[a];
+    if (nxt >= 0) {
+        x_sk_push(x, 1, nxt, 0);
+    }
+    x_emit_one_stmt(x, a);
+}
+
+void x_emit_fn_body(struct X64* x, int fid) {
+    let ast = x.ast;
+    x.sk_len = 0;
+    x.stack_depth = 0;
+    let first = (int)ast.fn_body_first[fid];
+    if (first >= 0) {
+        x_sk_push(x, 1, first, 0);
+    }
+    let steps = 0;
+    while (steps < limit_stmts()) {
+        steps = steps + 1;
+        if (x.sk_len == 0) {
+            return;
+        }
+        x.sk_len = x.sk_len - 1;
+        let kind = (int)x.sk_kind[x.sk_len];
+        let a = (int)x.sk_a[x.sk_len];
+        x_dispatch_item(x, kind, a);
+    }
+    fail_steps("x64 fn body", limit_stmts());
+}
+
+void x_emit_fn(struct X64* x, int fid) {
+    let ast = x.ast;
+    let ff = (int)ast.fn_file[fid];
+    let fs = (int)ast.fn_start[fid];
+    let fe = (int)ast.fn_end[fid];
+    if (span_is_text(x.files, ff, fs, fe, "main")) {
+        x.main_fn = fid;
+    }
+    x.fn_pos[fid] = (u64)x.code_len;
+    x.return_label = x_fresh_label(x);
+    x_prologue(x, (int)ast.fn_frame_size[fid]);
+    x_spill_params(x, fid);
+    x_emit_fn_body(x, fid);
+    x_mov_ri32(x, 0, 0);
+    x_mark_label(x, x.return_label);
+    x_epilogue(x);
+}
+
+void x_emit_all_fns(struct X64* x) {
+    let ast = x.ast;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_functions()) {
+        steps = steps + 1;
+        if (i >= ast.fn_len) {
+            return;
+        }
+        if ((int)ast.fn_is_extern[i] == 0) {
+            x_emit_fn(x, i);
+        }
+        i = i + 1;
+    }
+    fail_steps("x64 emit all fns", limit_functions());
+}

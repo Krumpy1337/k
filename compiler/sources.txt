@@ -13,6 +13,14 @@ compiler/sema_check.k
 compiler/codegen_abi.k
 compiler/codegen_expr.k
 compiler/codegen_stmt.k
+compiler/x64_buf.k
+compiler/x64_enc.k
+compiler/x64_emit_expr.k
+compiler/x64_emit_stmt.k
+compiler/x64_rt_linux.k
+compiler/x64_rt_win.k
+compiler/fmt_elf.k
+compiler/fmt_pe.k
 compiler/driver.k
 compiler/cli.k
 compiler/main.k
