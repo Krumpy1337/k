@@ -30,3 +30,7 @@ if ($h2 -ne $h3) {
     throw "Fixpoint mismatch! Stage 2=$h2 vs Stage 3=$h3"
 }
 Write-Host "PASS: byte-for-byte identical Windows PE32+ Stage 2 == Stage 3 ($h3)"
+
+Write-Host "=== Self-hosted Power-of-10 lint (28+ modules) ==="
+& (Join-Path $build "k-stage3.exe") lint @sources
+if ($LASTEXITCODE -ne 0) { throw "Self-hosted lint failed" }

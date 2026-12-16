@@ -27,6 +27,8 @@ struct Ast {
     u64* fn_local_start;
     u64* fn_local_len;
     u64* fn_frame_size;
+    u64* fn_open_tok;
+    u64* fn_close_tok;
     int fn_len;
 
     u64* param_file;
@@ -100,6 +102,8 @@ void ast_init_fns(struct Ast* ast, struct Arena* arena) {
     ast.fn_local_start = arena_words(arena, fnc);
     ast.fn_local_len = arena_words(arena, fnc);
     ast.fn_frame_size = arena_words(arena, fnc);
+    ast.fn_open_tok = arena_words(arena, fnc);
+    ast.fn_close_tok = arena_words(arena, fnc);
     ast.fn_len = 0;
 
     let pc = limit_params();

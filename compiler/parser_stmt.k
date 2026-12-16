@@ -67,11 +67,15 @@ void p_parse_if_head(struct Parser* p, int outer_if) {
 }
 
 void p_close_block(struct Parser* p) {
+    let close_tok = p.pos;
     p.pos = p.pos + 1;
     p.blk_len = p.blk_len - 1;
     let kind = (int)p.blk_kind[p.blk_len];
     let owner = (int)p.blk_owner[p.blk_len];
     let first = (int)p.blk_first[p.blk_len];
+    if (kind == 1) {
+        p.ast.fn_close_tok[owner] = (u64)close_tok;
+    }
     p_blk_attach(p, kind, owner, first);
     if (kind != 2) {
         return;
@@ -229,9 +233,11 @@ void p_parse_one_stmt(struct Parser* p) {
 }
 
 void p_parse_fn_body(struct Parser* p, int fn_id) {
+    let open_tok = p.pos;
     if (p_expect(p, 43, "expected '{' to start function body") == false) {
         return;
     }
+    p.ast.fn_open_tok[fn_id] = (u64)open_tok;
     p_blk_push(p, 1, fn_id);
     let steps = 0;
     while (steps < limit_tokens()) {

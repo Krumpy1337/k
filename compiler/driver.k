@@ -64,6 +64,15 @@ int driver_run(struct Arena* arena, struct Files* files, struct Out* out, struct
     if (emit_asm == 0) {
         return 0;
     }
+    if (emit_asm == 3) {
+        struct Linter linter;
+        lint_init(&linter, arena, &ast, &tokens, files, err);
+        let v = lint_run_all(&linter);
+        if (v == 0) {
+            return 0;
+        }
+        return 1;
+    }
     if (emit_asm == 2) {
         struct X64 x;
         x64_init(&x, arena, &ast, &tokens, files, err, target);

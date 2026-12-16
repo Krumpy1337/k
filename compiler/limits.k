@@ -101,3 +101,7 @@ int limit_labels() {
 int limit_fixups() {
     return 262144;
 }
+
+int limit_call_edges() {
+    return 65536;
+}

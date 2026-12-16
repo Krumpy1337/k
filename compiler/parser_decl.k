@@ -130,6 +130,8 @@ void p_parse_fn_decl(struct Parser* p, int is_extern) {
     ast.fn_local_start[fid] = (u64)0;
     ast.fn_local_len[fid] = (u64)0;
     ast.fn_frame_size[fid] = (u64)0;
+    ast.fn_open_tok[fid] = (u64)0;
+    ast.fn_close_tok[fid] = (u64)0;
     ast.fn_len = fid + 1;
     if (is_extern != 0) {
         let ok = p_expect(p, 39, "expected ';' after extern declaration");

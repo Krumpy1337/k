@@ -10,6 +10,8 @@ compiler/parser_stmt.k
 compiler/parser_decl.k
 compiler/sema_layout.k
 compiler/sema_check.k
+compiler/lint_core.k
+compiler/lint_rules.k
 compiler/codegen_abi.k
 compiler/codegen_expr.k
 compiler/codegen_stmt.k

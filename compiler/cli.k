@@ -279,8 +279,50 @@ int finish_compile(struct Arena* arena, struct Files* files, struct Out* out, st
     return 0;
 }
 
+void cli_print_ok_files(struct Files* files, struct Out* out) {
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_source_files()) {
+        steps = steps + 1;
+        if (i >= files.len) {
+            out_flush(out);
+            return;
+        }
+        out_text(out, "ok: ");
+        let ps = (int)files.path_start[i];
+        let pl = (int)files.path_len[i];
+        out_span(out, files.paths, ps, ps + pl, pl + 1);
+        out_text(out, "\n");
+        i = i + 1;
+    }
+    fail_steps("cli ok files", limit_source_files());
+}
+
+int command_lint(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc) {
+    let i = 2;
+    let steps = 0;
+    while (steps < limit_source_files()) {
+        steps = steps + 1;
+        if (i >= argc) {
+            let rc = driver_run(arena, files, out, err, 0, 3);
+            out_flush(err);
+            if (rc == 0) {
+                cli_print_ok_files(files, out);
+            }
+            return rc;
+        }
+        let fid = file_load(files, i);
+        if (fid < 0) {
+            return 1;
+        }
+        i = i + 1;
+    }
+    fail_steps("cli lint args", limit_source_files());
+    return 1;
+}
+
 int fail_usage() {
-    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target]\n");
+    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k lint <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target]\n");
     return 2;
 }
 
@@ -300,6 +342,11 @@ int cli_run(int base) {
     if (arg_is(&files, 1, "check")) {
         if (argc >= 3) {
             return command_check(&arena, &files, &out, &err, argc);
+        }
+    }
+    if (arg_is(&files, 1, "lint")) {
+        if (argc >= 3) {
+            return command_lint(&arena, &files, &out, &err, argc);
         }
     }
     if (arg_is(&files, 1, "compile")) {
