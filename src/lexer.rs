@@ -509,17 +509,36 @@ mod tests {
         );
     }
 
+    const CONFORMANCE_FIXTURE: &str = include_str!("../compiler/lexer_conformance.k");
+
     #[test]
     fn lexes_shared_conformance_fixture() {
-        let source = include_str!("../compiler/lexer_conformance.k");
+        assert_lexes_conformance_fixture(&CONFORMANCE_FIXTURE.replace("\r\n", "\n"));
+    }
+
+    #[test]
+    fn lexes_shared_conformance_fixture_with_crlf_line_endings() {
+        let source = CONFORMANCE_FIXTURE
+            .replace("\r\n", "\n")
+            .replace('\n', "\r\n");
+        assert!(source.contains("\r\n"));
+        assert_lexes_conformance_fixture(&source);
+    }
+
+    fn assert_lexes_conformance_fixture(source: &str) {
         let tokens: Vec<_> = Lexer::new(source).map(|item| item.unwrap()).collect();
+        let struct_start = source.find("struct").unwrap();
+        let pair_start = source.find("Pair").unwrap();
         assert_eq!(
             tokens.first().map(|item| &item.token),
             Some(&TokenKind::Struct)
         );
         assert_eq!(
             tokens.first().map(|item| item.span),
-            Some(super::Span { start: 37, end: 43 })
+            Some(super::Span {
+                start: struct_start,
+                end: struct_start + "struct".len()
+            })
         );
         assert_eq!(
             tokens.get(1).map(|item| &item.token),
@@ -527,7 +546,10 @@ mod tests {
         );
         assert_eq!(
             tokens.get(1).map(|item| item.span),
-            Some(super::Span { start: 44, end: 48 })
+            Some(super::Span {
+                start: pair_start,
+                end: pair_start + "Pair".len()
+            })
         );
         assert!(tokens
             .iter()

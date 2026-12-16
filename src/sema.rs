@@ -367,7 +367,10 @@ impl<'program> Checker<'program> {
                 if !is_integer(&index_type) && index_type != ValueType::Invalid {
                     self.error(
                         index.span(),
-                        format!("index requires an integer, found {}", index_type.display_name()),
+                        format!(
+                            "index requires an integer, found {}",
+                            index_type.display_name()
+                        ),
                     );
                 }
                 match base_type {
@@ -686,10 +689,7 @@ fn statement_definitely_returns(statement: &Statement) -> bool {
             else_branch: Some(else_branch),
             ..
         } => block_definitely_returns(then_branch) && block_definitely_returns(else_branch),
-        Statement::While {
-            condition,
-            ..
-        } => is_compile_time_true(condition),
+        Statement::While { condition, .. } => is_compile_time_true(condition),
         _ => false,
     }
 }
@@ -703,10 +703,9 @@ fn is_compile_time_true(expression: &Expression) -> bool {
             right,
             ..
         } => match (left.as_ref(), right.as_ref()) {
-            (
-                Expression::Integer { value: left, .. },
-                Expression::Integer { value: right, .. },
-            ) => left == right,
+            (Expression::Integer { value: left, .. }, Expression::Integer { value: right, .. }) => {
+                left == right
+            }
             _ => false,
         },
         _ => false,
@@ -915,18 +914,18 @@ mod tests {
     fn rejects_missing_return_in_non_void_function() {
         let program = parse("int foo() { let x = 1; }").unwrap();
         let errors = check(&program).unwrap_err();
-        assert!(errors
-            .iter()
-            .any(|e| e.message.contains("missing return statement in non-void function `foo`")));
+        assert!(errors.iter().any(|e| e
+            .message
+            .contains("missing return statement in non-void function `foo`")));
     }
 
     #[test]
     fn rejects_missing_return_in_partial_branch() {
         let program = parse("int foo(bool c) { if (c) { return 1; } }").unwrap();
         let errors = check(&program).unwrap_err();
-        assert!(errors
-            .iter()
-            .any(|e| e.message.contains("missing return statement in non-void function `foo`")));
+        assert!(errors.iter().any(|e| e
+            .message
+            .contains("missing return statement in non-void function `foo`")));
     }
 
     #[test]

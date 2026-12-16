@@ -5,9 +5,7 @@ use std::fs;
 use std::process::ExitCode;
 use std::str::FromStr;
 
-use k_compiler::driver::{
-    combine_programs, compile_sources, compile_sources_for_target,
-};
+use k_compiler::driver::{combine_programs, compile_sources, compile_sources_for_target};
 use k_compiler::lexer::{Lexer, SpannedToken, TokenKind};
 use k_compiler::parser::parse;
 use k_compiler::sema::check;

@@ -163,5 +163,8 @@ cargo run --quiet -- check compiler\parser.k
 scripts\check-bootstrap.ps1
 ```
 
+`scripts\check-bootstrap.ps1` is unverified. It has never been run, because no
+build machine for this project has PowerShell or Windows.
+
 The Linux/WSL bootstrap script additionally assembles, links, and runs the
 freestanding hello-world program.

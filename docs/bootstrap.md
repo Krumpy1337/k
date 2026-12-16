@@ -127,6 +127,9 @@ scripts/check-bootstrap.sh # check every source listed in compiler/sources.txt
 scripts/check-bootstrap.ps1 # Windows equivalent of the manifest check
 ```
 
+The two `.ps1` scripts are unverified. No build machine for this project has
+PowerShell or Windows, so they have never been run.
+
 The source manifest is deliberately explicit so future K-built stages can
 reproduce the exact compiler input set.
 

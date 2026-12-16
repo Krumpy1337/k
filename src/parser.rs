@@ -231,14 +231,57 @@ pub fn parse(source: &str) -> Result<Program, ParseError> {
     Parser::new(tokens).parse_program()
 }
 
+/// Deepest nesting of blocks and expressions any recursive pass accepts.
+pub const MAX_NESTING_DEPTH: usize = 256;
+
 struct Parser {
     tokens: Vec<SpannedToken>,
     cursor: usize,
+    depth: usize,
 }
 
 impl Parser {
     fn new(tokens: Vec<SpannedToken>) -> Self {
-        Self { tokens, cursor: 0 }
+        Self {
+            tokens,
+            cursor: 0,
+            depth: 0,
+        }
+    }
+
+    fn nested<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        self.restoring_depth(|parser| {
+            parser.enter_level()?;
+            parse(parser)
+        })
+    }
+
+    fn restoring_depth<T>(
+        &mut self,
+        parse: impl FnOnce(&mut Self) -> Result<T, ParseError>,
+    ) -> Result<T, ParseError> {
+        let saved = self.depth;
+        let result = parse(self);
+        self.depth = saved;
+        result
+    }
+
+    fn enter_level(&mut self) -> Result<(), ParseError> {
+        if self.depth >= MAX_NESTING_DEPTH {
+            return Err(self.depth_error());
+        }
+        self.depth += 1;
+        Ok(())
+    }
+
+    fn depth_error(&self) -> ParseError {
+        ParseError {
+            span: self.current_span(),
+            message: format!("nesting depth exceeds the limit of {MAX_NESTING_DEPTH}"),
+        }
     }
 
     fn parse_program(mut self) -> Result<Program, ParseError> {
@@ -386,7 +429,12 @@ impl Parser {
             token => Err(self.error_expected("type", token)),
         }?;
         let mut pending_volatile = volatile_span.is_some();
+        let mut levels = 0;
         while self.consume(TokenKind::Star) {
+            levels += 1;
+            if levels > MAX_NESTING_DEPTH {
+                return Err(self.depth_error());
+            }
             ty = Type::Pointer(Box::new(ty), pending_volatile);
             pending_volatile = false;
         }
@@ -413,6 +461,10 @@ impl Parser {
     }
 
     fn parse_block(&mut self) -> Result<Block, ParseError> {
+        self.nested(Self::parse_block_contents)
+    }
+
+    fn parse_block_contents(&mut self) -> Result<Block, ParseError> {
         let start = self.expect(TokenKind::LeftBrace)?.start;
         let mut statements = Vec::new();
         while !self.at(&TokenKind::RightBrace) && !self.at(&TokenKind::Eof) {
@@ -539,12 +591,17 @@ impl Parser {
         &mut self,
         minimum_precedence: u8,
     ) -> Result<Expression, ParseError> {
+        self.restoring_depth(|parser| parser.parse_binary_chain(minimum_precedence))
+    }
+
+    fn parse_binary_chain(&mut self, minimum_precedence: u8) -> Result<Expression, ParseError> {
         let mut left = self.parse_prefix_expression()?;
         while let Some((operator, precedence)) = self.binary_operator() {
             if precedence < minimum_precedence {
                 break;
             }
             self.take();
+            self.enter_level()?;
             let right = self.parse_binary_expression(precedence + 1)?;
             let span = Span {
                 start: left.span().start,
@@ -561,6 +618,10 @@ impl Parser {
     }
 
     fn parse_prefix_expression(&mut self) -> Result<Expression, ParseError> {
+        self.nested(Self::parse_prefix_contents)
+    }
+
+    fn parse_prefix_contents(&mut self) -> Result<Expression, ParseError> {
         let expression = match self.peek().token.clone() {
             TokenKind::Minus => {
                 let start = self.take().span.start;
@@ -677,10 +738,18 @@ impl Parser {
 
     fn parse_postfix_expression(
         &mut self,
+        expression: Expression,
+    ) -> Result<Expression, ParseError> {
+        self.restoring_depth(|parser| parser.parse_postfix_chain(expression))
+    }
+
+    fn parse_postfix_chain(
+        &mut self,
         mut expression: Expression,
     ) -> Result<Expression, ParseError> {
         loop {
             if self.consume(TokenKind::LeftBracket) {
+                self.enter_level()?;
                 let index = self.parse_expression()?;
                 let end = self.expect(TokenKind::RightBracket)?.end;
                 expression = Expression::Index {
@@ -694,6 +763,7 @@ impl Parser {
                 continue;
             }
             if self.consume(TokenKind::Dot) {
+                self.enter_level()?;
                 let (field, field_span) = self.expect_identifier("field name")?;
                 let start = expression.span().start;
                 expression = Expression::Field {
@@ -709,6 +779,7 @@ impl Parser {
             if !self.consume(TokenKind::LeftParen) {
                 break;
             }
+            self.enter_level()?;
             let mut arguments = Vec::new();
             if !self.at(&TokenKind::RightParen) {
                 loop {
@@ -1063,7 +1134,10 @@ mod tests {
 
     #[test]
     fn parses_extern_function_declarations() {
-        let program = parse("extern void install_idt(); extern int add(int a, int b); int main() { return 0; }").unwrap();
+        let program = parse(
+            "extern void install_idt(); extern int add(int a, int b); int main() { return 0; }",
+        )
+        .unwrap();
         assert_eq!(program.extern_functions.len(), 2);
         assert_eq!(program.extern_functions[0].name, "install_idt");
         assert_eq!(program.extern_functions[0].return_type, Type::Void);
@@ -1071,5 +1145,66 @@ mod tests {
         assert_eq!(program.extern_functions[1].name, "add");
         assert_eq!(program.extern_functions[1].parameters.len(), 2);
         assert_eq!(program.functions.len(), 1);
+    }
+
+    /// The function body and the innermost operand around a chain of wrapping nodes.
+    const ENCLOSING_LEVELS: usize = 2;
+    const WRAPS_AT_LIMIT: usize = super::MAX_NESTING_DEPTH - ENCLOSING_LEVELS;
+
+    fn returning_negations(count: usize) -> String {
+        format!("int main() {{ return {}1; }}", "- ".repeat(count))
+    }
+
+    #[test]
+    fn parses_expressions_nested_up_to_the_depth_limit() {
+        assert!(parse(&returning_negations(WRAPS_AT_LIMIT)).is_ok());
+    }
+
+    #[test]
+    fn rejects_expressions_nested_past_the_depth_limit() {
+        let error = parse(&returning_negations(WRAPS_AT_LIMIT + 1)).unwrap_err();
+        assert_eq!(
+            error.message,
+            format!(
+                "nesting depth exceeds the limit of {}",
+                super::MAX_NESTING_DEPTH
+            )
+        );
+    }
+
+    #[test]
+    fn rejects_operator_chains_past_the_depth_limit() {
+        let terms = vec!["1"; WRAPS_AT_LIMIT + 2].join(" + ");
+        let error = parse(&format!("int main() {{ return {terms}; }}")).unwrap_err();
+        assert!(error.message.contains("nesting depth exceeds"));
+        let terms = vec!["1"; WRAPS_AT_LIMIT + 1].join(" + ");
+        assert!(parse(&format!("int main() {{ return {terms}; }}")).is_ok());
+    }
+
+    #[test]
+    fn rejects_postfix_chains_past_the_depth_limit() {
+        let fields = ".next".repeat(WRAPS_AT_LIMIT + 1);
+        let error = parse(&format!("int main() {{ return node{fields}; }}")).unwrap_err();
+        assert!(error.message.contains("nesting depth exceeds"));
+        let fields = ".next".repeat(WRAPS_AT_LIMIT);
+        assert!(parse(&format!("int main() {{ return node{fields}; }}")).is_ok());
+    }
+
+    #[test]
+    fn rejects_blocks_nested_past_the_depth_limit() {
+        let blocks = super::MAX_NESTING_DEPTH + 1;
+        let source = format!("void main() {}{}", "{ ".repeat(blocks), "} ".repeat(blocks));
+        let error = parse(&source).unwrap_err();
+        assert!(error.message.contains("nesting depth exceeds"));
+    }
+
+    #[test]
+    fn rejects_pointer_types_past_the_depth_limit() {
+        let pointer_param =
+            |stars: usize| format!("int f(int{} p) {{ return 0; }}", "*".repeat(stars));
+        let error = parse(&pointer_param(300_000)).unwrap_err();
+        assert!(error.message.contains("nesting depth exceeds"));
+        assert!(parse(&pointer_param(super::MAX_NESTING_DEPTH)).is_ok());
+        assert!(parse(&pointer_param(super::MAX_NESTING_DEPTH + 1)).is_err());
     }
 }

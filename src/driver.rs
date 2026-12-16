@@ -49,7 +49,10 @@ pub fn compile_sources(sources: &[&str]) -> Result<String, CompileError> {
 }
 
 /// Compile multiple K source buffers together for an explicit target.
-pub fn compile_sources_for_target(sources: &[&str], target: Target) -> Result<String, CompileError> {
+pub fn compile_sources_for_target(
+    sources: &[&str],
+    target: Target,
+) -> Result<String, CompileError> {
     if !target.is_implemented() {
         return Err(CompileError::UnsupportedTarget(target));
     }
@@ -77,29 +80,45 @@ pub fn combine_programs(programs: &[parser::Program]) -> Result<parser::Program,
         return Ok(programs[0].clone());
     }
 
-    let mut structs = Vec::new();
-    let mut struct_names = std::collections::HashSet::new();
+    let mut structs: Vec<parser::StructDefinition> = Vec::new();
     let mut extern_functions = Vec::new();
     let mut extern_names = std::collections::HashSet::new();
     let mut functions = Vec::new();
     let mut function_names = std::collections::HashSet::new();
 
     for program in programs {
-        for struct_def in &program.structs {
-            if !struct_names.insert(struct_def.name.clone()) {
-                return Err(CompileError::Semantic(vec![sema::SemanticError {
-                    span: struct_def.span,
-                    message: format!("duplicate struct `{}` in multi-file compilation", struct_def.name),
-                }]));
+        let from_earlier_files = structs.len();
+        for (index, struct_def) in program.structs.iter().enumerate() {
+            let repeated_in_file = program.structs[..index]
+                .iter()
+                .any(|earlier| earlier.name == struct_def.name);
+            match structs[..from_earlier_files]
+                .iter()
+                .find(|seen| seen.name == struct_def.name)
+            {
+                None => structs.push(struct_def.clone()),
+                Some(seen) if same_fields(seen, struct_def) && !repeated_in_file => {}
+                Some(seen) if same_fields(seen, struct_def) => structs.push(struct_def.clone()),
+                Some(_) => {
+                    return Err(CompileError::Semantic(vec![sema::SemanticError {
+                        span: struct_def.span,
+                        message: format!(
+                            "struct `{}` is redeclared with different fields in multi-file compilation",
+                            struct_def.name
+                        ),
+                    }]));
+                }
             }
-            structs.push(struct_def.clone());
         }
 
         for func in &program.functions {
             if !function_names.insert(func.name.clone()) {
                 return Err(CompileError::Semantic(vec![sema::SemanticError {
                     span: func.span,
-                    message: format!("duplicate function `{}` in multi-file compilation", func.name),
+                    message: format!(
+                        "duplicate function `{}` in multi-file compilation",
+                        func.name
+                    ),
                 }]));
             }
             functions.push(func.clone());
@@ -127,6 +146,15 @@ pub fn combine_programs(programs: &[parser::Program]) -> Result<parser::Program,
         functions,
         span,
     })
+}
+
+fn same_fields(left: &parser::StructDefinition, right: &parser::StructDefinition) -> bool {
+    left.fields.len() == right.fields.len()
+        && left
+            .fields
+            .iter()
+            .zip(&right.fields)
+            .all(|(a, b)| a.name == b.name && a.ty == b.ty)
 }
 
 #[cfg(test)]
@@ -306,10 +334,51 @@ mod tests {
     fn compiles_multi_file_program_reproducibly() {
         let file1 = "struct Point { int x; int y; } extern int get_y(struct Point* p); int get_x(struct Point* p) { return p.x; }";
         let file2 = "struct Point { int x; int y; } int get_y(struct Point* p) { return p.y; } int main() { struct Point pt; pt.x = 10; pt.y = 20; return get_x(&pt) + get_y(&pt); }";
-        let assembly = super::compile_sources(&[file1, file2]).expect("multi-file compilation should succeed");
+        let assembly =
+            super::compile_sources(&[file1, file2]).expect("multi-file compilation should succeed");
         assert!(assembly.contains(".globl get_x"));
         assert!(assembly.contains(".globl get_y"));
         assert!(assembly.contains(".globl main"));
+    }
+
+    #[test]
+    fn rejects_conflicting_struct_redeclaration_across_files() {
+        let file1 = "struct Point { int x; int y; } int main() { return 0; }";
+        let file2 = "struct Point { int x; u8 y; }";
+        let error = super::compile_sources(&[file1, file2]).unwrap_err();
+        assert!(matches!(error, CompileError::Semantic(_)));
+        assert_eq!(
+            error.to_string(),
+            "type error at 0..29: struct `Point` is redeclared with different fields in multi-file compilation"
+        );
+    }
+
+    #[test]
+    fn rejects_identical_struct_repeated_in_one_file_with_or_without_other_files() {
+        let repeated = "struct P { int a; } struct P { int a; } int main() { return 0; }";
+        let other = "int helper() { return 1; }";
+        let alone = super::compile_sources(&[repeated]).unwrap_err();
+        let combined = super::compile_sources(&[repeated, other]).unwrap_err();
+        assert!(alone.to_string().contains("duplicate struct `P`"));
+        assert_eq!(alone, combined);
+    }
+
+    #[test]
+    fn rejects_identical_struct_repeated_in_a_later_file() {
+        let first = "struct P { int a; } int main() { return 0; }";
+        let second = "struct P { int a; } struct P { int a; }";
+        let error = super::compile_sources(&[first, second]).unwrap_err();
+        assert!(error.to_string().contains("duplicate struct `P`"));
+    }
+
+    #[test]
+    fn rejects_long_operator_chains_without_overflowing_the_stack() {
+        let terms = vec!["1"; 100_000].join(" + ");
+        let error = compile_source(&format!("int main() {{ return {terms}; }}")).unwrap_err();
+        assert!(matches!(error, CompileError::Parse(_)));
+        assert!(error
+            .to_string()
+            .contains("nesting depth exceeds the limit"));
     }
 
     #[test]
@@ -319,7 +388,8 @@ mod tests {
         let backend = include_str!("../compiler/backend.k");
         let driver = include_str!("../compiler/driver.k");
         let main = include_str!("../compiler/main.k");
-        let assembly = super::compile_sources(&[parser, backend, driver, main]).expect("multi-file compiler should compile");
+        let assembly = super::compile_sources(&[parser, backend, driver, main])
+            .expect("multi-file compiler should compile");
         assert!(assembly.contains(".globl compiler_init"));
         assert!(assembly.contains(".globl compiler_emit_backend"));
         assert!(assembly.contains(".globl main"));

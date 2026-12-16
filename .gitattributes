@@ -1,2 +1,4 @@
+*.k text eol=lf
+*.cmd text eol=lf
 *.k linguist-language=K
 compiler/*.k linguist-language=K

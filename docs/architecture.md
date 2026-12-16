@@ -107,6 +107,63 @@ boot-stub milestone.
 - `driver::compile_source` & `driver::compile_sources`: the filesystem-independent source-buffer API supporting single- and multi-file compilation;
   merges parsed ASTs in source order, deduplicates forward declarations against definitions, checks for conflicts, and compiles the combined program deterministically. Filesystem reads and writes remain in the command-line binary.
 
+## Rust host layout
+
+The IR and the backend are split by concern:
+
+| Module | Owns |
+|---|---|
+| `ir/types.rs` | `IrType`, `Instruction`, `TypedProgram`, and the mapping from source types |
+| `ir/layout.rs` | sizes, alignment, and struct field offsets |
+| `ir/lower_stmt.rs` | functions, blocks, statements, and the basic-block builder |
+| `ir/lower_expr.rs` | expressions, lvalues, and intrinsic calls |
+| `ir/optimize.rs` | AST and IR constant folding, unreachable-block pruning |
+| `ir/validate.rs` | IR structure checks and the nesting-depth check |
+| `codegen/abi.rs` | `Abi`: argument registers, shadow space, and the scratch register for each target |
+| `codegen/format.rs` | `Format`: file header, function directives, read-only data section, and entry stub for each target |
+| `codegen/frame.rs` | local slots, prologue, parameter spills, and epilogue |
+| `codegen/stmt.rs` | instruction dispatch and control flow |
+| `codegen/expr.rs` | constants, locals, memory access, arithmetic, and casts |
+| `codegen/call.rs` | calls |
+| `codegen/data.rs` | string literals in read-only data |
+| `codegen/intrinsics.rs` | `print` and the KrumpyOS kernel intrinsics |
+
+`Abi::for_target` and `Format::for_target` return `None` for a target
+without a backend, and code generation then reports it as not implemented.
+New per-target behaviour belongs in those two values, not in `Target` checks
+spread across the generator.
+
+`clippy.toml` sets `too-many-lines-threshold = 60`. `ir` and `codegen` deny
+`clippy::too_many_lines`, so a function longer than 60 lines in either module
+fails CI.
+
+`scripts/asm-diff.sh` guards refactors of the host. Run
+`sh scripts/asm-diff.sh baseline` before a change and `sh scripts/asm-diff.sh`
+after it. The script compiles every K program in the repository for every
+implemented target and fails on any byte difference in the assembly or in
+the diagnostics. CI builds the baseline from the pull request's base commit
+with `sh scripts/asm-diff.sh baseline <rev>`.
+
+### Exemption: recursive tree walks
+
+The Rust host follows the Power of 10 rules except for one: the parser, the
+checker, constant folding, and IR lowering recurse over the syntax tree.
+They stay recursive, and `parser::MAX_NESTING_DEPTH` (256) bounds their
+depth instead:
+
+- The parser counts one level for each block, prefix expression, binary
+  operator, index, field access, and call it wraps around an expression. Past
+  the limit it reports `nesting depth exceeds the limit of 256`. Every tree
+  the parser returns is therefore at most 256 levels deep, so the later
+  recursive passes, and the derived `Clone`, `Drop`, and `Debug` on the tree,
+  stay within a 2 MiB thread stack in a debug build.
+- `ir::check_nesting_depth` measures a tree without recursion. `ir::lower`
+  runs it before any other pass, so an AST built through the library API,
+  not the parser, gets the same limit.
+
+The limit also applies to programs: a chain of more than 254 binary operators
+in one expression is rejected.
+
 ## Design constraints
 
 The core should remain deterministic, testable without a filesystem, and suitable for a future freestanding build. Allocation may be used in the Rust bootstrap implementation, but compiler stages should not depend on hidden global state or host-specific behavior. Fixed-width primitive names are now part of the prototype type pipeline; their exact instruction selection remains a backend contract to be completed.

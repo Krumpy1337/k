@@ -3,8 +3,9 @@
 use std::fmt;
 use std::str::FromStr;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum Target {
+    #[default]
     X86_64SystemV,
     X86_64KrumpyOs,
     Aarch64KrumpyOs,
@@ -21,12 +22,6 @@ impl Target {
 
     pub fn is_implemented(self) -> bool {
         matches!(self, Self::X86_64SystemV | Self::X86_64KrumpyOs)
-    }
-}
-
-impl Default for Target {
-    fn default() -> Self {
-        Self::X86_64SystemV
     }
 }
 
