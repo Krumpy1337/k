@@ -18,10 +18,13 @@
       "include": "#numbers"
     },
     {
-      "include": "#keywords"
+      "include": "#declarations"
     },
     {
-      "include": "#declarations"
+      "include": "#builtins"
+    },
+    {
+      "include": "#keywords"
     },
     {
       "include": "#types"
@@ -49,7 +52,7 @@
       "patterns": [
         {
           "name": "constant.character.escape.k",
-          "match": "\\\\(?:n|r|t|\\\\|\"|')"
+          "match": "\\\\(?:n|r|t|0|\\\\|\"|')"
         }
       ]
     },
@@ -60,15 +63,27 @@
       "patterns": [
         {
           "name": "constant.character.escape.k",
-          "match": "\\\\(?:n|r|t|\\\\|')"
+          "match": "\\\\(?:n|r|t|0|\\\\|')"
         }
       ]
     },
     "numbers": {
       "patterns": [
         {
+          "name": "constant.numeric.hex.k",
+          "match": "\\b0[xX][0-9a-fA-F]+\\b"
+        },
+        {
           "name": "constant.numeric.integer.k",
           "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.k",
+          "match": "\\b(?:print|outb|inb|cli|sti|hlt|pause|read_cr0|read_cr2|read_cr3|read_cr4|write_cr0|write_cr3|write_cr4|lidt|sidt|invlpg|rdmsr|wrmsr|k_rt_reserve|k_rt_argc|k_rt_argv|k_rt_read_file|k_rt_write_file|k_rt_write|k_rt_exit|k_rt_panic)\\b(?=\\s*\\()"
         }
       ]
     },
@@ -79,8 +94,12 @@
           "match": "\\b(?:if|else|while|return|let)\\b"
         },
         {
+          "name": "constant.language.boolean.k",
+          "match": "\\b(?:true|false)\\b"
+        },
+        {
           "name": "keyword.other.k",
-          "match": "\\b(?:struct|extern|true|false)\\b"
+          "match": "\\b(?:struct|extern)\\b"
         }
       ]
     },
@@ -100,7 +119,7 @@
       "patterns": [
         {
           "name": "keyword.operator.k",
-          "match": "==|!=|<=|>=|<<|>>|[+*/=<>&|^~.-]"
+          "match": "==|!=|<=|>=|<<|>>|&&|\\|\\||[+*/%=<>&|^~!\\-]"
         }
       ]
     },
@@ -143,6 +162,14 @@
         },
         {
           "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\([^;{}]*\\)\\s*\\{)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.k"
+            }
+          }
+        },
+        {
+          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\([^;{}]*\\)\\s*;)",
           "captures": {
             "1": {
               "name": "entity.name.function.k"

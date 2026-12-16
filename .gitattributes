@@ -1,4 +1,7 @@
 *.k text eol=lf
-*.cmd text eol=lf
-*.k linguist-language=K
-compiler/*.k linguist-language=K
+*.cmd text eol=crlf
+
+# GitHub Linguist does not yet ship a built-in grammar for our K language.
+# Map .k files to C so GitHub highlights and detects them cleanly on the web.
+*.k linguist-language=C
+*.k linguist-detectable=true
