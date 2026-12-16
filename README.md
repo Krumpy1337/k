@@ -2,7 +2,7 @@
 
 K is a small, standalone, self-hosted systems programming language designed alongside [KrumpyOS](https://github.com/CommanderCortex/KrumpyOS).
 
-The K compiler is written in **26 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, and emits **native Linux x86-64 ELF64 and Windows x86-64 PE32+ (`.exe`) executables directly** — with **zero external assembler, linker, libc, or Rust dependencies**.
+The K compiler is written in **30 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, and emits **native Linux x86-64 ELF64, Windows x86-64 PE32+ (`.exe`), and freestanding KrumpyOS kernel ELF64 binaries directly** — with **zero external assembler, linker, or libc dependencies**.
 
 ## Quick start
 
@@ -32,34 +32,42 @@ See [docs/install.md](docs/install.md) for full install, uninstall, and cross-co
 ```text
 k lex <file.k>
 k check <sources...>
+k lint <sources...>
 k build <sources...> -o <output-exe> [target]
 k compile <sources...> -o <output.s> [target]
+k debug [tokens|ast|asm|trace] <sources...> [-o <out>] [target]
 ```
+
+- **`k lint`** — built-in NASA Power of 10 static analyzer (enforces ≤60-line functions, zero recursion, nesting depth ≤3, bounded fuel loops, checked return values, single upfront allocation, and Rule 5 assertion/guard density).
+- **`k debug`** — built-in multi-level debugger (**default: highest level `trace`**):
+  - `k debug tokens <srcs...>` — token stream with `<file>:<line> <start>..<end>`
+  - `k debug ast <srcs...>` — struct layouts (`size`, `align`, field offsets) and function stack frames (`[rbp-off]`)
+  - `k debug asm <srcs...> [target]` — `.text`/`.rodata` sizes, fixups, function offset map, and x86-64 assembly
+  - `k debug <srcs...> -o <exe> [target]` (default `trace`) — builds an instrumented native executable with live `-> fn` / `<- fn` call tracing and `<file>:<line>` `assert()` panics
 
 Supported targets:
 
 - `x86_64-unknown-linux-gnu` (`linux-x86_64`, default) — System V AMD64 ABI, direct static ELF64 or `.s` assembly
 - `x86_64-windows` (`windows-x86_64`) — Microsoft x64 ABI, direct standalone PE32+ `.exe` (`kernel32.dll`-only) or `.s` assembly
-- `x86_64-krumpyos` (`krumpyos-x86_64`) — freestanding kernel target with hardware intrinsics (`inb`/`outb`, `cli`/`sti`/`hlt`/`pause`, CR0–CR4, `lidt`/`sidt`/`invlpg`, `rdmsr`/`wrmsr`)
-- `aarch64-krumpyos` — reserved (fails explicitly until ARM64 backend is implemented)
+- `x86_64-krumpyos` (`krumpyos-x86_64`) — freestanding kernel ELF64 target with hardware intrinsics (`inb`/`outb`/`inw`/`outw`/`inl`/`outl`, `cli`/`sti`/`hlt`/`pause`, CR0–CR4, `lgdt`/`lidt`/`sidt`/`ltr`/`invlpg`, `rdmsr`/`wrmsr`), `interrupt` handlers (`iretq`), `packed` & `align(N)` structs/static arrays, and COM1 (`0x3F8`) serial `print()`, `assert()`, and `k debug` tracing
 
 ## Self-hosting & rebuilding K
 
-With `k` installed (or using `dist/k` / `dist/k.exe`), K rebuilds itself from scratch and verifies the byte-for-byte Stage 2 == Stage 3 fixpoint with zero external tools:
+With `k` installed (or using `dist/k` / `dist/k.exe`), K rebuilds itself from scratch (~68 ms on Windows), verifies the byte-for-byte Stage 2 == Stage 3 fixpoint, and lints all 30 compiler modules with zero external tools:
 
 ```powershell
 # Windows (PowerShell)
 .\scripts\build-selfhost.ps1
+.\scripts\test-kernel.ps1
+.\scripts\test-debug.ps1
 ```
 
 ```sh
-# Linux (builds Stage 2 == Stage 3 ELF64, Windows PE32+ k.exe, tarball & MSI)
-./scripts/build-release.sh 0.1.0
+# Linux
+./scripts/build-release.sh
 ```
 
-The original Rust bootstrap compiler and `k lint` static analyzer have been split out into a separate sibling repository (`k-bootstrap`) for cold-start recovery and linting until `k lint` is ported into K itself.
-
-## Benchmarks (K v0.1.0 vs C)
+## Benchmarks (K vs C)
 
 Measured head-to-head against GCC on Linux (`x86_64`, 16-core Arch) and Visual Studio 2022 MSVC on Windows (`x86_64`):
 
@@ -81,28 +89,25 @@ Measured head-to-head against GCC on Linux (`x86_64`, 16-core Arch) and Visual S
 | **Linux** | 301.68 ms | 132.41 ms | **13.21 ms** |
 | **Windows** | 91.83 ms | 49.20 ms | **16.82 ms** |
 
-*(K's single-pass stack-based backend prioritizes compile speed, simplicity, and tiny standalone binaries; register allocation for hot locals is planned next.)*
-
 ## Design & Power of 10 rules
 
-The self-hosted compiler in `compiler/` is engineered under NASA's Power of 10 rules:
+The self-hosted compiler in `compiler/` is engineered under NASA's Power of 10 rules and checked by `k lint`:
 
 - **Flat, acyclic control flow:** zero recursion (iterative Pratt parser, iterative worklist sema & codegen), block nesting depth ≤ 3.
 - **Bounded loops:** every `while` is a fuel loop with an explicit upper bound and exhaustion handler.
 - **No post-init heap allocation:** one upfront `k_rt_reserve` arena in `main`; all tables and stacks are caller-owned fixed slices.
-- **Small single-responsibility functions:** every function body is ≤ 60 lines across 26 focused modules.
-- **Explicit types & checked returns:** fixed-width integers (`u8`–`u64`, `i32`, `i64`), `bool`, `char`, `void`, structs, pointers, `volatile`, and explicit casts.
+- **Small single-responsibility functions:** every function body is ≤ 60 lines across 30 focused modules.
+- **Assertion density & checked returns:** built-in `assert(cond)` with `<file>:<line>` panics, enforced Rule 5 guard density, and explicit fixed-width types (`u8`–`u64`, `i32`, `i64`, `bool`, `char`, `void`, `packed`/`align(N)` structs, static arrays, pointers, `volatile`).
 
 See [docs/lint.md](docs/lint.md) for the exact rules enforced on `compiler/`.
 
 ## Repository map
 
-- `compiler/` — 26-module self-hosted K compiler (lexer, iterative parser, semantic analyzer, `.s` assembly backend, direct x86-64 machine-code encoder, embedded Linux & Windows runtimes, ELF64 & PE32+ writers, driver, and CLI).
-- `runtime/` — standalone Linux (`k_rt.S`) and Windows (`k_rt.c`) runtimes for `.s` assembly builds via `k-build`.
-- `packaging/` — Linux `install.sh` / `uninstall.sh`, `k-build` wrappers, and Windows WiX MSI definition (`k.wxs`).
-- `scripts/` — self-hosting (`build-selfhost.ps1`, `build-release.sh`), packaging (`package.sh`), conformance, and differential test scripts.
-- `tests/` — K conformance fixtures (`tests/k/`) and packaging tests (`tests/packaging/`).
+- `compiler/` — 30-module self-hosted K compiler organized into `core/`, `frontend/`, `lint/`, `backend/asm/`, `backend/x64/`, `format/`, `debug/`, and `cli/`.
+- `packaging/` — Linux `install.sh` / `uninstall.sh` and Windows WiX MSI definition (`k.wxs`).
+- `scripts/` — self-hosting (`build-selfhost.ps1`, `build-release.sh`), packaging (`package.sh`), and test suites (`test-debug.ps1`, `test-kernel.ps1`).
+- `tests/` — language conformance fixtures (`tests/k/`), debugger & Rule 5 tests (`tests/debug/`), and kernel feature tests (`tests/kernel/`).
 - `editors/vscode/` — VS Code TextMate syntax grammar and language metadata for `.k` and K assembly.
 - `linker/x86_64-krumpyos.ld` — KrumpyOS kernel ELF layout contract.
-- `docs/` — [language](docs/language.md), [architecture](docs/architecture.md), [install](docs/install.md), [lint](docs/lint.md), [bootstrap](docs/bootstrap.md), and [self-hosting](docs/self-hosting.md).
+- `docs/` — [language](docs/language.md), [architecture](docs/architecture.md), [install](docs/install.md), [lint](docs/lint.md), and [self-hosting](docs/self-hosting.md).
 - `examples/` — `hello.k` and freestanding `serial_port.k` (`x86_64-krumpyos`).
