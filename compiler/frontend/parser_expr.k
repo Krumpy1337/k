@@ -1,6 +1,7 @@
 int binop_prec(int kind) {
     if (kind == 24) { return 70; }
     if (kind == 25) { return 70; }
+    if (kind == 50) { return 70; }
     if (kind == 22) { return 60; }
     if (kind == 23) { return 60; }
     if (kind == 37) { return 50; }
@@ -14,6 +15,8 @@ int binop_prec(int kind) {
     if (kind == 33) { return 25; }
     if (kind == 35) { return 20; }
     if (kind == 34) { return 15; }
+    if (kind == 52) { return 10; }
+    if (kind == 53) { return 5; }
     return 0;
 }
 
@@ -22,6 +25,7 @@ int prefix_op(int kind) {
     if (kind == 36) { return 2; }
     if (kind == 33) { return 3; }
     if (kind == 24) { return 4; }
+    if (kind == 51) { return 5; }
     return 0;
 }
 

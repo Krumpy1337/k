@@ -221,6 +221,24 @@ void p_parse_one_stmt(struct Parser* p) {
         p_parse_return(p);
         return;
     }
+    if (k == 0) {
+        if (p_tok_is(p, p.pos, "break")) {
+            let btok = p.pos;
+            p.pos = p.pos + 1;
+            if (p_expect(p, 39, "expected ';' after break")) {
+                p_blk_append(p, ast_new_stmt(p.ast, 9, 0, 0, 0, 0, btok));
+            }
+            return;
+        }
+        if (p_tok_is(p, p.pos, "continue")) {
+            let ctok = p.pos;
+            p.pos = p.pos + 1;
+            if (p_expect(p, 39, "expected ';' after continue")) {
+                p_blk_append(p, ast_new_stmt(p.ast, 10, 0, 0, 0, 0, ctok));
+            }
+            return;
+        }
+    }
     if (k == 43) {
         let tok = p.pos;
         p.pos = p.pos + 1;

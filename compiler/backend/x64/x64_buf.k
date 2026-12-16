@@ -12,6 +12,8 @@ struct X64 {
     int main_fn;
     int last_push_rax;
     int trace_enabled;
+    int loop_cond_lbl;
+    int loop_end_lbl;
 
     u8* code;
     int code_len;
@@ -75,6 +77,8 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.main_fn = -1;
     x.last_push_rax = -1;
     x.trace_enabled = 0;
+    x.loop_cond_lbl = -1;
+    x.loop_end_lbl = -1;
 
     x64_init_tables(x, arena);
 

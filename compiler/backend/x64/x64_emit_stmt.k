@@ -87,8 +87,11 @@ void x_emit_stmt_cf(struct X64* x, int sid, int k) {
         x_mark_label(x, l_cond);
         x_emit_expr(x, (int)ast.stmt_a[sid], 0);
         x_emit_jz(x, l_end);
+        x_sk_push(x, 4, x.loop_cond_lbl, x.loop_end_lbl);
         x_sk_push(x, 2, l_end, 0);
         x_sk_push(x, 3, l_cond, 0);
+        x.loop_cond_lbl = l_cond;
+        x.loop_end_lbl = l_end;
         if (bd >= 0) {
             x_sk_push(x, 1, bd, 0);
         }
@@ -110,6 +113,14 @@ void x_emit_stmt_cf(struct X64* x, int sid, int k) {
         x_emit_expr(x, (int)ast.stmt_a[sid], 0);
         x_pop_r(x, 0);
         x.stack_depth = x.stack_depth - 1;
+        return;
+    }
+    if (k == 9) {
+        x_jmp_label(x, x.loop_end_lbl);
+        return;
+    }
+    if (k == 10) {
+        x_jmp_label(x, x.loop_cond_lbl);
         return;
     }
     let bd = (int)ast.stmt_a[sid];
@@ -168,7 +179,12 @@ void x_spill_params(struct X64* x, int fid) {
     fail_steps("x64 spill params", limit_params());
 }
 
-void x_dispatch_item(struct X64* x, int kind, int a) {
+void x_dispatch_item(struct X64* x, int kind, int a, int b) {
+    if (kind == 4) {
+        x.loop_cond_lbl = a;
+        x.loop_end_lbl = b;
+        return;
+    }
     if (kind == 2) {
         x_mark_label(x, a);
         return;
@@ -201,7 +217,8 @@ void x_emit_fn_body(struct X64* x, int fid) {
         x.sk_len = x.sk_len - 1;
         let kind = (int)x.sk_kind[x.sk_len];
         let a = (int)x.sk_a[x.sk_len];
-        x_dispatch_item(x, kind, a);
+        let b = (int)x.sk_b[x.sk_len];
+        x_dispatch_item(x, kind, a, b);
     }
     fail_steps("x64 fn body", limit_stmts());
 }

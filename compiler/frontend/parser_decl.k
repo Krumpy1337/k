@@ -250,6 +250,55 @@ void p_parse_global_decl(struct Parser* p, int min_align) {
     ast.global_len = gid + 1;
 }
 
+void p_parse_enum_body(struct Parser* p) {
+    let ast = p.ast;
+    let next_val = 0;
+    let steps = 0;
+    while (steps < limit_consts()) {
+        steps = steps + 1;
+        if (p_kind(p) == 44) {
+            p.pos = p.pos + 1;
+            return;
+        }
+        if (p_kind(p) != 0) {
+            p_error(p, "expected enum variant name");
+            return;
+        }
+        let ntok = p.pos;
+        p.pos = p.pos + 1;
+        if (p_kind(p) == 26) {
+            p.pos = p.pos + 1;
+            let neg = 0;
+            if (p_kind(p) == 23) { neg = 1; p.pos = p.pos + 1; }
+            if (p_kind(p) != 1) { p_error(p, "expected integer in enum"); return; }
+            next_val = p_parse_int_literal(p, p.pos);
+            p.pos = p.pos + 1;
+            if (neg != 0) { next_val = 0 - next_val; }
+        }
+        if (ast.const_len >= limit_consts()) { fail_capacity("consts", limit_consts()); }
+        let cid = ast.const_len;
+        ast.const_file[cid] = p.tokens.file[ntok];
+        ast.const_start[cid] = p.tokens.start[ntok];
+        ast.const_end[cid] = p.tokens.end[ntok];
+        ast.const_val[cid] = (u64)next_val;
+        ast.const_len = cid + 1;
+        next_val = next_val + 1;
+        if (p_kind(p) == 40) { p.pos = p.pos + 1; }
+    }
+    fail_steps("enum variants", limit_consts());
+}
+
+void p_parse_enum_decl(struct Parser* p) {
+    p.pos = p.pos + 1;
+    if (p_kind(p) == 0) {
+        p.pos = p.pos + 1;
+    }
+    if (p_expect(p, 43, "expected '{' in enum declaration") == false) {
+        return;
+    }
+    p_parse_enum_body(p);
+}
+
 void p_parse_top_decl(struct Parser* p) {
     let min_align = 1;
     let is_packed = 0;
@@ -277,6 +326,10 @@ void p_parse_top_decl(struct Parser* p) {
     if (k == 0) {
         if (p_tok_is(p, p.pos, "const")) {
             p_parse_const_decl(p);
+            return;
+        }
+        if (p_tok_is(p, p.pos, "enum")) {
+            p_parse_enum_decl(p);
             return;
         }
         if (p_tok_is(p, p.pos, "static")) {

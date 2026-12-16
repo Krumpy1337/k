@@ -236,6 +236,9 @@ void lint_check_stmt(struct Linter* l, int fid, bool is_main, int sid, int depth
         }
         return;
     }
+    if (k >= 9) {
+        return;
+    }
     lint_st_push(l, (int)ast.stmt_a[sid], depth + 1);
 }
 

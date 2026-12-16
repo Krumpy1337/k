@@ -57,7 +57,7 @@ int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* toke
     }
     if (target == 1) {
         x_emit_krumpyos_runtime(&x);
-        fmt_emit_elf64(&x, out);
+        fmt_emit_krumpyos_elf(&x, out);
         return x.had_error;
     }
     x_emit_linux_runtime(&x);

@@ -56,6 +56,29 @@ try {
     $dbgStr = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($dbgElf))
     $hasTrace = $dbgStr.Contains('-> kmain') -and $dbgStr.Contains('-> irq_timer') -and $dbgStr.Contains('assertion failed at tests/kernel/krumpyos_kernel.k:')
     Check 'Freestanding k debug (default): COM1 serial trace + assert panic strings' ($dbgExit -eq 0 -and $hasTrace) "exit=$dbgExit trace=$hasTrace"
+
+    # 6. Host execution test: %, !, short-circuit &&/||, break, continue, enum, rdtsc, fences, cpuid, xchg64, cmpxchg64
+    $opsExe = Join-Path $outDir 'ops_and_smp.exe'
+    & $k build tests/kernel/ops_and_smp.k -o $opsExe x86_64-windows
+    $opsOut = (& $opsExe 2>&1) -join "`n"
+    $opsExit = $LASTEXITCODE
+    Check 'Host runtime: %, !, &&, ||, break/continue, enum, rdtsc/fences/cpuid/atomics' ($opsExit -eq 25 -and $opsOut -match 'ops_and_smp ok') "exit=$opsExit out=$opsOut"
+
+    # 7. Live QEMU x86-64 Long Mode kernel boot test (release + k debug COM1 trace)
+    $qemu = 'C:\Program Files\qemu\qemu-system-x86_64.exe'
+    if (Test-Path $qemu) {
+        $qElf = Join-Path $outDir 'qemu_boot.elf'
+        & $k build tests/kernel/qemu_boot.k -o $qElf x86_64-krumpyos
+        $qOut = (& $qemu -kernel $qElf -serial stdio -display none -no-reboot -device isa-debug-exit,iobase=0xf4,iosize=0x04 2>&1) -join "`n"
+        $qExit = $LASTEXITCODE
+        Check 'QEMU live boot (release): 64-bit Long Mode + COM1 + SMP checks' ($qExit -eq 33 -and $qOut -match 'ALL KERNEL CHECKS PASSED!') "exit=$qExit out=$qOut"
+
+        $qDbg = Join-Path $outDir 'qemu_boot_dbg.elf'
+        & $k debug tests/kernel/qemu_boot.k -o $qDbg x86_64-krumpyos
+        $qdOut = (& $qemu -kernel $qDbg -serial stdio -display none -no-reboot -device isa-debug-exit,iobase=0xf4,iosize=0x04 2>&1) -join "`n"
+        $qdExit = $LASTEXITCODE
+        Check 'QEMU live boot (k debug): live COM1 call trace (-> kmain / -> run_kernel_checks)' ($qdExit -eq 33 -and $qdOut -match '-> kmain' -and $qdOut -match '-> run_kernel_checks' -and $qdOut -match 'ALL KERNEL CHECKS PASSED!') "exit=$qdExit out=$qdOut"
+    }
 } finally {
     Pop-Location
 }

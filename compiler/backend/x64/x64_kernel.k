@@ -136,7 +136,52 @@ void x_emit_desc_msr(struct X64* x, int bid) {
     x.stack_depth = x.stack_depth + 1;
 }
 
+void x_emit_smp_ring3(struct X64* x, int bid) {
+    if (bid == -36) {
+        x_u8(x, 15); x_u8(x, 49);
+        x_u8(x, 72); x_u8(x, 193); x_u8(x, 226); x_u8(x, 32);
+        x_u8(x, 72); x_u8(x, 9); x_u8(x, 208);
+        x_push_r(x, 0); x.stack_depth = x.stack_depth + 1; return;
+    }
+    if (bid >= -39) {
+        x_u8(x, 15); x_u8(x, 174);
+        if (bid == -37) { x_u8(x, 240); }
+        if (bid == -38) { x_u8(x, 232); }
+        if (bid == -39) { x_u8(x, 248); }
+        x_push_imm(x, 0); x.stack_depth = x.stack_depth + 1; return;
+    }
+    if (bid == -40) {
+        x_u8(x, 15); x_u8(x, 1); x_u8(x, 248);
+        x_push_imm(x, 0); x.stack_depth = x.stack_depth + 1; return;
+    }
+    if (bid == -41) {
+        x_mov_rr(x, 0, 4);
+        x_push_r(x, 0); x.stack_depth = x.stack_depth + 1; return;
+    }
+    if (bid == -42) {
+        x_pop_r(x, 0); x_pop_r(x, 2); x.stack_depth = x.stack_depth - 2;
+        x_u8(x, 72); x_u8(x, 135); x_u8(x, 2);
+        x_push_r(x, 0); x.stack_depth = x.stack_depth + 1; return;
+    }
+    if (bid == -43) {
+        x_pop_r(x, 1); x_pop_r(x, 0); x_pop_r(x, 2); x.stack_depth = x.stack_depth - 3;
+        x_u8(x, 240); x_u8(x, 72); x_u8(x, 15); x_u8(x, 177); x_u8(x, 10);
+        x_push_r(x, 0); x.stack_depth = x.stack_depth + 1; return;
+    }
+    x_pop_r(x, 0); x.stack_depth = x.stack_depth - 1;
+    x_u8(x, 49); x_u8(x, 201);
+    x_push_r(x, 3);
+    x_u8(x, 15); x_u8(x, 162);
+    x_pop_r(x, 3);
+    x_u8(x, 137); x_u8(x, 192);
+    x_push_r(x, 0); x.stack_depth = x.stack_depth + 1;
+}
+
 void x_emit_kernel_builtin(struct X64* x, int bid) {
+    if (bid <= -36) {
+        x_emit_smp_ring3(x, bid);
+        return;
+    }
     if (bid == -11) { x_emit_port_io(x, bid); return; }
     if (bid == -12) { x_emit_port_io(x, bid); return; }
     if (bid <= -29) {

@@ -127,6 +127,15 @@ void cg_emit_kernel_asm(struct Codegen* cg, int bid) {
     if (bid == -27) { out_text(cg.out, "  pop rax\n  pop rcx\n  mov rdx, rax\n  shr rdx, 32\n  wrmsr\n"); cg.stack_depth = cg.stack_depth - 2; return; }
     if (bid == -33) { out_text(cg.out, "  pop rax\n  lgdt [rax]\n"); cg.stack_depth = cg.stack_depth - 1; return; }
     if (bid == -34) { out_text(cg.out, "  pop rax\n  ltr ax\n"); cg.stack_depth = cg.stack_depth - 1; return; }
+    if (bid == -36) { out_text(cg.out, "  rdtsc\n  shl rdx, 32\n  or rax, rdx\n"); return; }
+    if (bid == -37) { out_text(cg.out, "  mfence\n"); return; }
+    if (bid == -38) { out_text(cg.out, "  lfence\n"); return; }
+    if (bid == -39) { out_text(cg.out, "  sfence\n"); return; }
+    if (bid == -40) { out_text(cg.out, "  swapgs\n"); return; }
+    if (bid == -41) { out_text(cg.out, "  mov rax, rsp\n"); return; }
+    if (bid == -42) { out_text(cg.out, "  pop rax\n  pop rdx\n  xchg [rdx], rax\n"); cg.stack_depth = cg.stack_depth - 2; return; }
+    if (bid == -43) { out_text(cg.out, "  pop rcx\n  pop rax\n  pop rdx\n  lock cmpxchg [rdx], rcx\n"); cg.stack_depth = cg.stack_depth - 3; return; }
+    if (bid == -44) { out_text(cg.out, "  pop rax\n  xor ecx, ecx\n  push rbx\n  cpuid\n  pop rbx\n  mov eax, eax\n"); cg.stack_depth = cg.stack_depth - 1; return; }
 }
 
 void cg_emit_builtin(struct Codegen* cg, int id, int bid, int padded) {
@@ -210,6 +219,15 @@ void cg_emit_binop(struct Codegen* cg, int id) {
         }
         out_text(cg.out, sc);
         out_text(cg.out, "\n");
+    }
+    if (op == 50) {
+        if (ty_is_signed(lty)) {
+            out_text(cg.out, "  cqo\n  idiv ");
+        } else {
+            out_text(cg.out, "  xor rdx, rdx\n  div ");
+        }
+        out_text(cg.out, sc);
+        out_text(cg.out, "\n  mov rax, rdx\n");
     }
     if (op == 33) { out_text(cg.out, "  and rax, "); out_text(cg.out, sc); out_text(cg.out, "\n"); }
     if (op == 34) { out_text(cg.out, "  or rax, "); out_text(cg.out, sc); out_text(cg.out, "\n"); }
@@ -467,6 +485,7 @@ void cg_finish_compound(struct Codegen* cg, int id, int k, int flag) {
         out_text(cg.out, "  pop rax\n");
         if (op == 1) { out_text(cg.out, "  neg rax\n"); }
         if (op == 2) { out_text(cg.out, "  not rax\n"); }
+        if (op == 5) { out_text(cg.out, "  test rax, rax\n  sete al\n  movzx eax, al\n"); }
         out_text(cg.out, "  push rax\n");
         return;
     }

@@ -233,7 +233,15 @@ int punct_pair(int value, int next) {
     }
     if (value == 33) {
         if (next == 61) { return 28; }
-        return -1;
+        return 51;
+    }
+    if (value == 38) {
+        if (next == 38) { return 52; }
+        return 33;
+    }
+    if (value == 124) {
+        if (next == 124) { return 53; }
+        return 34;
     }
     if (value == 60) {
         if (next == 61) { return 30; }
@@ -253,8 +261,7 @@ int punct_single(int value) {
     if (value == 45) { return 23; }
     if (value == 42) { return 24; }
     if (value == 47) { return 25; }
-    if (value == 38) { return 33; }
-    if (value == 124) { return 34; }
+    if (value == 37) { return 50; }
     if (value == 94) { return 35; }
     if (value == 126) { return 36; }
     if (value == 59) { return 39; }
@@ -276,6 +283,8 @@ int punct_width(int kind) {
     if (kind == 32) { return 2; }
     if (kind == 37) { return 2; }
     if (kind == 38) { return 2; }
+    if (kind == 52) { return 2; }
+    if (kind == 53) { return 2; }
     return 1;
 }
 

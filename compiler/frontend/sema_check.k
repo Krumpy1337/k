@@ -105,6 +105,10 @@ void sema_finish_unary_or_bin(struct Sema* s, int id, int k) {
             ast.expr_type[id] = (u64)dty;
             return;
         }
+        if (op == 5) {
+            ast.expr_type[id] = (u64)ty_bool();
+            return;
+        }
         ast.expr_type[id] = (u64)rty;
         return;
     }
@@ -120,6 +124,8 @@ void sema_finish_unary_or_bin(struct Sema* s, int id, int k) {
             return;
         }
     }
+    if (op == 52) { ast.expr_type[id] = (u64)ty_bool(); return; }
+    if (op == 53) { ast.expr_type[id] = (u64)ty_bool(); return; }
     ast.expr_type[id] = (u64)lty;
     sema_try_fold_bin(ast, id, op);
 }
@@ -310,6 +316,9 @@ void sema_check_stmt_cf(struct Sema* s, int sid, int k) {
         if (et == 0) {
             return;
         }
+        return;
+    }
+    if (k >= 9) {
         return;
     }
     sema_push_block(s, (int)ast.stmt_a[sid]);

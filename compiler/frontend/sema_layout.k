@@ -244,6 +244,15 @@ int sema_find_builtin(struct Sema* s, int tok) {
     if (span_is_text(s.files, f, st, en, "lgdt")) { return -33; }
     if (span_is_text(s.files, f, st, en, "ltr")) { return -34; }
     if (span_is_text(s.files, f, st, en, "call_fn")) { return -35; }
+    if (span_is_text(s.files, f, st, en, "rdtsc")) { return -36; }
+    if (span_is_text(s.files, f, st, en, "mfence")) { return -37; }
+    if (span_is_text(s.files, f, st, en, "lfence")) { return -38; }
+    if (span_is_text(s.files, f, st, en, "sfence")) { return -39; }
+    if (span_is_text(s.files, f, st, en, "swapgs")) { return -40; }
+    if (span_is_text(s.files, f, st, en, "read_rsp")) { return -41; }
+    if (span_is_text(s.files, f, st, en, "xchg64")) { return -42; }
+    if (span_is_text(s.files, f, st, en, "cmpxchg64")) { return -43; }
+    if (span_is_text(s.files, f, st, en, "cpuid_eax")) { return -44; }
     return 0;
 }
 
@@ -257,6 +266,11 @@ int sema_builtin_ret(int bid) {
     if (bid == -30) { return ty_u16(); }
     if (bid == -32) { return ty_u32(); }
     if (bid == -35) { return ty_u64(); }
+    if (bid == -36) { return ty_u64(); }
+    if (bid == -41) { return ty_u64(); }
+    if (bid == -42) { return ty_u64(); }
+    if (bid == -43) { return ty_u64(); }
+    if (bid == -44) { return ty_u32(); }
     return ty_void();
 }
 
