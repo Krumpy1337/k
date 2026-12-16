@@ -236,6 +236,22 @@ void lint_check_stmt(struct Linter* l, int fid, bool is_main, int sid, int depth
         }
         return;
     }
+    if (k == 11) {
+        if ((int)ast.stmt_b[sid] >= 0) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_b[sid]); }
+        lint_st_push(l, (int)ast.stmt_c[sid], depth + 1);
+        lint_st_push(l, (int)ast.stmt_d[sid], depth + 1);
+        lint_st_push(l, (int)ast.stmt_a[sid], depth + 1);
+        return;
+    }
+    if (k == 12) {
+        lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]);
+        lint_st_push(l, (int)ast.stmt_b[sid], depth + 1);
+        return;
+    }
+    if (k == 13) {
+        if ((int)ast.stmt_b[sid] == 0) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]); }
+        return;
+    }
     if (k >= 9) {
         return;
     }

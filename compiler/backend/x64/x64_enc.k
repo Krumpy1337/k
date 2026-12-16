@@ -426,6 +426,13 @@ void x_syscall(struct X64* x) {
     x_u8(x, 5);
 }
 
+void x_jcc_label(struct X64* x, int cc_byte, int lbl) {
+    x_u8(x, 15);
+    x_u8(x, cc_byte);
+    x_add_fix(x, x.code_len, 1, lbl);
+    x_u32(x, 0);
+}
+
 void x_prologue(struct X64* x, int frame) {
     x_push_r(x, 5);
     x_mov_rr(x, 5, 4);
@@ -437,4 +444,39 @@ void x_prologue(struct X64* x, int frame) {
 void x_epilogue(struct X64* x) {
     x_u8(x, 201);
     x_u8(x, 195);
+}
+
+void x_prologue_saved(struct X64* x, int frame, int mask) {
+    x_prologue(x, frame);
+    if (mask == 0) {
+        return;
+    }
+    let n = 0;
+    if ((mask & 1) != 0) { x_push_r(x, 3); n = n + 1; }
+    if ((mask & 2) != 0) { x_push_r(x, 12); n = n + 1; }
+    if ((mask & 4) != 0) { x_push_r(x, 13); n = n + 1; }
+    if ((mask & 8) != 0) { x_push_r(x, 14); n = n + 1; }
+    if ((mask & 16) != 0) { x_push_r(x, 15); n = n + 1; }
+    if ((n & 1) != 0) {
+        x_sub_ri32(x, 4, 8);
+    }
+    x.last_push_rax = -1;
+}
+
+void x_epilogue_saved(struct X64* x, int frame, int mask) {
+    if (mask != 0) {
+        let n = 0;
+        if ((mask & 1) != 0) { n = n + 1; }
+        if ((mask & 2) != 0) { n = n + 1; }
+        if ((mask & 4) != 0) { n = n + 1; }
+        if ((mask & 8) != 0) { n = n + 1; }
+        if ((mask & 16) != 0) { n = n + 1; }
+        x_lea_rbp(x, 4, 0 - (frame + n * 8));
+        if ((mask & 16) != 0) { x_pop_r(x, 15); }
+        if ((mask & 8) != 0) { x_pop_r(x, 14); }
+        if ((mask & 4) != 0) { x_pop_r(x, 13); }
+        if ((mask & 2) != 0) { x_pop_r(x, 12); }
+        if ((mask & 1) != 0) { x_pop_r(x, 3); }
+    }
+    x_epilogue(x);
 }

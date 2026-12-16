@@ -283,8 +283,37 @@ void sema_push_block(struct Sema* s, int first) {
     }
 }
 
+void sema_check_for_switch(struct Sema* s, int sid, int k) {
+    let ast = s.ast;
+    if (k == 11) {
+        let sc = s.scope_depth + 1;
+        sema_stk_push(s, 2, -1, sc);
+        if ((int)ast.stmt_c[sid] >= 0) { sema_stk_push(s, 1, (int)ast.stmt_c[sid], sc); }
+        if ((int)ast.stmt_d[sid] >= 0) { sema_stk_push(s, 1, (int)ast.stmt_d[sid], sc); }
+        if ((int)ast.stmt_b[sid] >= 0) { sema_stk_push(s, 3, (int)ast.stmt_b[sid], sc); }
+        if ((int)ast.stmt_a[sid] >= 0) { sema_stk_push(s, 1, (int)ast.stmt_a[sid], sc); }
+        return;
+    }
+    if (k == 12) {
+        let st = sema_check_expr(s, (int)ast.stmt_a[sid]);
+        if (st == 0) { return; }
+        sema_push_block(s, (int)ast.stmt_b[sid]);
+        return;
+    }
+    if (k == 13) {
+        if ((int)ast.stmt_b[sid] == 0) {
+            let ct = sema_check_expr(s, (int)ast.stmt_a[sid]);
+            if (ct == 0) { return; }
+        }
+    }
+}
+
 void sema_check_stmt_cf(struct Sema* s, int sid, int k) {
     let ast = s.ast;
+    if (k >= 11) {
+        sema_check_for_switch(s, sid, k);
+        return;
+    }
     if (k == 4) {
         let ct = sema_check_expr(s, (int)ast.stmt_a[sid]);
         if (ct == 0) {
@@ -306,22 +335,16 @@ void sema_check_stmt_cf(struct Sema* s, int sid, int k) {
         let ex = (int)ast.stmt_a[sid];
         if (ex >= 0) {
             let rt = sema_check_expr(s, ex);
-            if (rt == 0) {
-                return;
-            }
+            if (rt == 0) { return; }
         }
         return;
     }
     if (k == 7) {
         let et = sema_check_expr(s, (int)ast.stmt_a[sid]);
-        if (et == 0) {
-            return;
-        }
+        if (et == 0) { return; }
         return;
     }
-    if (k >= 9) {
-        return;
-    }
+    if (k >= 9) { return; }
     sema_push_block(s, (int)ast.stmt_a[sid]);
 }
 
@@ -375,6 +398,26 @@ void sema_bind_params(struct Sema* s, int fid) {
     fail_steps("sema params", limit_params());
 }
 
+void sema_step_stk(struct Sema* s, int kind, int sid, int sc) {
+    if (kind == 2) {
+        sema_pop_scope(s, sc);
+        s.scope_depth = sc - 1;
+        return;
+    }
+    if (kind == 3) {
+        s.scope_depth = sc;
+        let ct = sema_check_expr(s, sid);
+        if (ct == 0) { return; }
+        return;
+    }
+    s.scope_depth = sc;
+    let nxt = (int)s.ast.stmt_next[sid];
+    if (nxt >= 0) {
+        sema_stk_push(s, 1, nxt, sc);
+    }
+    sema_check_one_stmt(s, sid);
+}
+
 void sema_check_fn(struct Sema* s, int fid) {
     let ast = s.ast;
     s.cur_fn = fid;
@@ -402,17 +445,7 @@ void sema_check_fn(struct Sema* s, int fid) {
         let kind = (int)s.stk_kind[s.stk_len];
         let sid = (int)s.stk_id[s.stk_len];
         let sc = (int)s.stk_scope[s.stk_len];
-        if (kind == 2) {
-            sema_pop_scope(s, sc);
-            s.scope_depth = sc - 1;
-        } else {
-            s.scope_depth = sc;
-            let nxt = (int)ast.stmt_next[sid];
-            if (nxt >= 0) {
-                sema_stk_push(s, 1, nxt, sc);
-            }
-            sema_check_one_stmt(s, sid);
-        }
+        sema_step_stk(s, kind, sid, sc);
     }
     fail_steps("sema fn", limit_stmts());
 }

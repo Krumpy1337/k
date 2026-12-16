@@ -14,6 +14,7 @@ struct X64 {
     int trace_enabled;
     int loop_cond_lbl;
     int loop_end_lbl;
+    int used_callee_mask;
 
     u8* code;
     int code_len;
@@ -41,6 +42,9 @@ struct X64 {
     u64* sk_a;
     u64* sk_b;
     int sk_len;
+
+    u64* local_reg;
+    u64* local_uses;
 }
 
 void x64_init_tables(struct X64* x, struct Arena* arena) {
@@ -79,8 +83,12 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.trace_enabled = 0;
     x.loop_cond_lbl = -1;
     x.loop_end_lbl = -1;
+    x.used_callee_mask = 0;
 
     x64_init_tables(x, arena);
+
+    x.local_reg = arena_words(arena, limit_locals());
+    x.local_uses = arena_words(arena, limit_locals());
 
     let ec = limit_eval_stack();
     x.ek_kind = arena_words(arena, ec);

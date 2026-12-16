@@ -17,6 +17,38 @@ void x_emit_jz(struct X64* x, int lbl) {
     x.stack_depth = x.stack_depth - 1;
 }
 
+int x_inv_jcc(int op, bool is_signed) {
+    if (op == 27) { return 133; }
+    if (op == 28) { return 132; }
+    if (op == 29) { if (is_signed) { return 141; } return 131; }
+    if (op == 30) { if (is_signed) { return 143; } return 135; }
+    if (op == 31) { if (is_signed) { return 142; } return 134; }
+    if (is_signed) { return 140; }
+    return 130;
+}
+
+void x_emit_cond_jz(struct X64* x, int cond_id, int lbl) {
+    let ast = x.ast;
+    if ((int)ast.expr_kind[cond_id] == 8) {
+        let op = (int)ast.expr_a[cond_id];
+        if (op >= 27 && op <= 32) {
+            let bl = (int)ast.expr_b[cond_id];
+            let br = (int)ast.expr_c[cond_id];
+            let sc = x_reg_scratch(x.target);
+            x_emit_expr(x, bl, 0);
+            x_emit_expr(x, br, 0);
+            x_pop_r(x, sc);
+            x_pop_r(x, 0);
+            x.stack_depth = x.stack_depth - 2;
+            x_alu_rr(x, 57, 0, sc);
+            x_jcc_label(x, x_inv_jcc(op, ty_is_signed((int)ast.expr_type[bl])), lbl);
+            return;
+        }
+    }
+    x_emit_expr(x, cond_id, 0);
+    x_emit_jz(x, lbl);
+}
+
 bool x_try_local_inc(struct X64* x, int lhs, int rhs) {
     let ast = x.ast;
     if ((int)ast.expr_kind[rhs] != 8) { return false; }
@@ -29,6 +61,11 @@ bool x_try_local_inc(struct X64* x, int lhs, int rhs) {
     if ((int)ast.expr_a[rl] != lid) { return false; }
     if (ast_type_size(ast, (int)ast.local_type[lid]) != 8) { return false; }
     let imm = (int)ast.expr_a[rr];
+    let lreg = (int)x.local_reg[lid];
+    if (lreg != 0) {
+        if (op == 22) { x_add_ri32(x, lreg, imm); } else { x_sub_ri32(x, lreg, imm); }
+        return true;
+    }
     if (imm < -128 || imm > 127) { return false; }
     let disp = 0 - (int)ast.local_offset[lid];
     if (disp < -128 || disp > 127) { return false; }
@@ -38,6 +75,16 @@ bool x_try_local_inc(struct X64* x, int lhs, int rhs) {
     x_u8(x, disp & 255);
     x_u8(x, imm & 255);
     return true;
+}
+
+void x_store_local(struct X64* x, int lid) {
+    let lreg = (int)x.local_reg[lid];
+    if (lreg != 0) {
+        x_mov_rr(x, lreg, 0);
+        return;
+    }
+    let ty = (int)x.ast.local_type[lid];
+    x_mov_rbp_store(x, ast_type_size(x.ast, ty), 0 - (int)x.ast.local_offset[lid]);
 }
 
 void x_emit_assign(struct X64* x, int lhs, int rhs) {
@@ -50,9 +97,7 @@ void x_emit_assign(struct X64* x, int lhs, int rhs) {
         x_emit_expr(x, rhs, 0);
         x_pop_r(x, 0);
         x.stack_depth = x.stack_depth - 1;
-        let lid = (int)ast.expr_a[lhs];
-        let ty = (int)ast.local_type[lid];
-        x_mov_rbp_store(x, ast_type_size(ast, ty), 0 - (int)ast.local_offset[lid]);
+        x_store_local(x, (int)ast.expr_a[lhs]);
         return;
     }
     let sc = x_reg_scratch(x.target);
@@ -81,9 +126,8 @@ void x_emit_if(struct X64* x, int sid) {
     let l_end = x_fresh_label(x);
     let el = (int)ast.stmt_c[sid];
     let th = (int)ast.stmt_b[sid];
-    x_emit_expr(x, (int)ast.stmt_a[sid], 0);
     if (el >= 0) {
-        x_emit_jz(x, l_else);
+        x_emit_cond_jz(x, (int)ast.stmt_a[sid], l_else);
         x_sk_push(x, 2, l_end, 0);
         x_sk_push(x, 1, el, 0);
         x_sk_push(x, 2, l_else, 0);
@@ -93,36 +137,133 @@ void x_emit_if(struct X64* x, int sid) {
         }
         return;
     }
-    x_emit_jz(x, l_end);
+    x_emit_cond_jz(x, (int)ast.stmt_a[sid], l_end);
     x_sk_push(x, 2, l_end, 0);
     if (th >= 0) {
         x_sk_push(x, 1, th, 0);
     }
 }
 
+void x_emit_simple_stmt(struct X64* x, int sid) {
+    let ast = x.ast;
+    let k = (int)ast.stmt_kind[sid];
+    if (k == 1) {
+        x_emit_expr(x, (int)ast.stmt_a[sid], 0);
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+        x_store_local(x, (int)ast.stmt_b[sid]);
+        return;
+    }
+    if (k == 3) {
+        x_emit_assign(x, (int)ast.stmt_a[sid], (int)ast.stmt_b[sid]);
+        return;
+    }
+    if (k == 7) {
+        x_emit_expr(x, (int)ast.stmt_a[sid], 0);
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+    }
+}
+
+void x_emit_for(struct X64* x, int sid) {
+    let ast = x.ast;
+    let init_s = (int)ast.stmt_a[sid];
+    let cond_e = (int)ast.stmt_b[sid];
+    let step_s = (int)ast.stmt_c[sid];
+    let body_s = (int)ast.stmt_d[sid];
+    if (init_s >= 0) {
+        x_emit_simple_stmt(x, init_s);
+    }
+    let l_cond = x_fresh_label(x);
+    let l_step = x_fresh_label(x);
+    let l_end = x_fresh_label(x);
+    x_mark_label(x, l_cond);
+    if (cond_e >= 0) {
+        x_emit_cond_jz(x, cond_e, l_end);
+    }
+    x_sk_push(x, 4, x.loop_cond_lbl, x.loop_end_lbl);
+    x_sk_push(x, 2, l_end, 0);
+    x_sk_push(x, 3, l_cond, 0);
+    if (step_s >= 0) {
+        x_sk_push(x, 1, step_s, 0);
+    }
+    x_sk_push(x, 2, l_step, 0);
+    x.loop_cond_lbl = l_step;
+    x.loop_end_lbl = l_end;
+    if (body_s >= 0) {
+        x_sk_push(x, 1, body_s, 0);
+    }
+}
+
+int x_emit_switch_cases(struct X64* x, int body) {
+    let ast = x.ast;
+    let cur = body;
+    let l_def = -1;
+    let steps = 0;
+    while (steps < limit_stmts()) {
+        steps = steps + 1;
+        if (cur < 0) { return l_def; }
+        if ((int)ast.stmt_kind[cur] == 13) {
+            let lc = x_fresh_label(x);
+            ast.stmt_c[cur] = (u64)lc;
+            if ((int)ast.stmt_b[cur] != 0) {
+                l_def = lc;
+            } else {
+                x_emit_expr(x, (int)ast.stmt_a[cur], 0);
+                x_pop_r(x, 0);
+                x.stack_depth = x.stack_depth - 1;
+                x_alu_rr(x, 57, 11, 0);
+                x_je_label(x, lc);
+            }
+        }
+        cur = (int)ast.stmt_next[cur];
+    }
+    fail_steps("x64 switch cases", limit_stmts());
+    return l_def;
+}
+
+void x_emit_switch(struct X64* x, int sid) {
+    let ast = x.ast;
+    let body = (int)ast.stmt_b[sid];
+    x_emit_expr(x, (int)ast.stmt_a[sid], 0);
+    x_pop_r(x, 11);
+    x.stack_depth = x.stack_depth - 1;
+    let l_end = x_fresh_label(x);
+    let l_def = x_emit_switch_cases(x, body);
+    if (l_def >= 0) {
+        x_jmp_label(x, l_def);
+    } else {
+        x_jmp_label(x, l_end);
+    }
+    x_sk_push(x, 4, x.loop_cond_lbl, x.loop_end_lbl);
+    x_sk_push(x, 2, l_end, 0);
+    x.loop_end_lbl = l_end;
+    if (body >= 0) {
+        x_sk_push(x, 1, body, 0);
+    }
+}
+
+void x_emit_while(struct X64* x, int sid) {
+    let ast = x.ast;
+    let l_cond = x_fresh_label(x);
+    let l_end = x_fresh_label(x);
+    let bd = (int)ast.stmt_b[sid];
+    x_mark_label(x, l_cond);
+    x_emit_cond_jz(x, (int)ast.stmt_a[sid], l_end);
+    x_sk_push(x, 4, x.loop_cond_lbl, x.loop_end_lbl);
+    x_sk_push(x, 2, l_end, 0);
+    x_sk_push(x, 3, l_cond, 0);
+    x.loop_cond_lbl = l_cond;
+    x.loop_end_lbl = l_end;
+    if (bd >= 0) {
+        x_sk_push(x, 1, bd, 0);
+    }
+}
+
 void x_emit_stmt_cf(struct X64* x, int sid, int k) {
     let ast = x.ast;
-    if (k == 4) {
-        x_emit_if(x, sid);
-        return;
-    }
-    if (k == 5) {
-        let l_cond = x_fresh_label(x);
-        let l_end = x_fresh_label(x);
-        let bd = (int)ast.stmt_b[sid];
-        x_mark_label(x, l_cond);
-        x_emit_expr(x, (int)ast.stmt_a[sid], 0);
-        x_emit_jz(x, l_end);
-        x_sk_push(x, 4, x.loop_cond_lbl, x.loop_end_lbl);
-        x_sk_push(x, 2, l_end, 0);
-        x_sk_push(x, 3, l_cond, 0);
-        x.loop_cond_lbl = l_cond;
-        x.loop_end_lbl = l_end;
-        if (bd >= 0) {
-            x_sk_push(x, 1, bd, 0);
-        }
-        return;
-    }
+    if (k == 4) { x_emit_if(x, sid); return; }
+    if (k == 5) { x_emit_while(x, sid); return; }
     if (k == 6) {
         let ex = (int)ast.stmt_a[sid];
         if (ex >= 0) {
@@ -141,18 +282,13 @@ void x_emit_stmt_cf(struct X64* x, int sid, int k) {
         x.stack_depth = x.stack_depth - 1;
         return;
     }
-    if (k == 9) {
-        x_jmp_label(x, x.loop_end_lbl);
-        return;
-    }
-    if (k == 10) {
-        x_jmp_label(x, x.loop_cond_lbl);
-        return;
-    }
+    if (k == 9) { x_jmp_label(x, x.loop_end_lbl); return; }
+    if (k == 10) { x_jmp_label(x, x.loop_cond_lbl); return; }
+    if (k == 11) { x_emit_for(x, sid); return; }
+    if (k == 12) { x_emit_switch(x, sid); return; }
+    if (k == 13) { x_mark_label(x, (int)ast.stmt_c[sid]); return; }
     let bd = (int)ast.stmt_a[sid];
-    if (bd >= 0) {
-        x_sk_push(x, 1, bd, 0);
-    }
+    if (bd >= 0) { x_sk_push(x, 1, bd, 0); }
 }
 
 void x_emit_one_stmt(struct X64* x, int sid) {
@@ -162,9 +298,7 @@ void x_emit_one_stmt(struct X64* x, int sid) {
         x_emit_expr(x, (int)ast.stmt_a[sid], 0);
         x_pop_r(x, 0);
         x.stack_depth = x.stack_depth - 1;
-        let lid = (int)ast.stmt_b[sid];
-        let ty = (int)ast.local_type[lid];
-        x_mov_rbp_store(x, ast_type_size(ast, ty), 0 - (int)ast.local_offset[lid]);
+        x_store_local(x, (int)ast.stmt_b[sid]);
         return;
     }
     if (k == 2) {
@@ -192,14 +326,19 @@ void x_spill_params(struct X64* x, int fid) {
         }
         let pid = pstart + i;
         let lid = (int)ast.param_local[pid];
+        let lreg = (int)x.local_reg[lid];
         if (i < regc) {
-            x_mov_rr(x, 0, x_reg_arg(x.target, i));
+            if (lreg != 0) {
+                x_mov_rr(x, lreg, x_reg_arg(x.target, i));
+            } else {
+                x_mov_rr(x, 0, x_reg_arg(x.target, i));
+                x_mov_rbp_store(x, ast_type_size(ast, (int)ast.local_type[lid]), 0 - (int)ast.local_offset[lid]);
+            }
         } else {
             let soff = 16 + shadow + (i - regc) * 8;
             x_mov_rbp_load(x, 8, false, soff);
+            x_store_local(x, lid);
         }
-        let ty = (int)ast.local_type[lid];
-        x_mov_rbp_store(x, ast_type_size(ast, ty), 0 - (int)ast.local_offset[lid]);
         i = i + 1;
     }
     fail_steps("x64 spill params", limit_params());
@@ -296,10 +435,12 @@ void x_emit_fn(struct X64* x, int fid) {
     x.last_push_rax = -1;
     x.return_label = x_fresh_label(x);
     let is_isr = (int)ast.fn_is_interrupt[fid];
+    x_regalloc_fn(x, fid);
+    let fsz = (int)ast.fn_frame_size[fid];
     if (is_isr != 0) {
-        x_isr_prologue(x, (int)ast.fn_frame_size[fid]);
+        x_isr_prologue(x, fsz);
     } else {
-        x_prologue(x, (int)ast.fn_frame_size[fid]);
+        x_prologue_saved(x, fsz, x.used_callee_mask);
         x_spill_params(x, fid);
     }
     if (x.trace_enabled != 0) {
@@ -314,7 +455,7 @@ void x_emit_fn(struct X64* x, int fid) {
     if (is_isr != 0) {
         x_isr_epilogue(x);
     } else {
-        x_epilogue(x);
+        x_epilogue_saved(x, fsz, x.used_callee_mask);
     }
 }
 

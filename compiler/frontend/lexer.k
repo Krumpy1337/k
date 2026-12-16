@@ -285,6 +285,7 @@ int punct_single(int value) {
     if (value == 91) { return 45; }
     if (value == 93) { return 46; }
     if (value == 46) { return 47; }
+    if (value == 58) { return 58; }
     return -1;
 }
 

@@ -442,6 +442,13 @@ void x_finish_leaf(struct X64* x, int id, int k, int want_addr) {
         return;
     }
     let lid = (int)ast.expr_a[id];
+    let lreg = (int)x.local_reg[lid];
+    if (lreg != 0 && want_addr == 0) {
+        x_mov_rr(x, 0, lreg);
+        x_push_r(x, 0);
+        x.stack_depth = x.stack_depth + 1;
+        return;
+    }
     let off = 0 - (int)ast.local_offset[lid];
     if (want_addr != 0) {
         x_lea_rbp(x, 0, off);

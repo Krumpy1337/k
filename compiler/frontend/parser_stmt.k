@@ -38,6 +38,14 @@ void p_blk_attach(struct Parser* p, int kind, int owner, int first) {
         p.ast.stmt_b[owner] = (u64)first;
         return;
     }
+    if (kind == 6) {
+        p.ast.stmt_d[owner] = (u64)first;
+        return;
+    }
+    if (kind == 7) {
+        p.ast.stmt_b[owner] = (u64)first;
+        return;
+    }
     p.ast.stmt_a[owner] = (u64)first;
 }
 
@@ -214,6 +222,124 @@ void p_parse_expr_or_assign(struct Parser* p) {
     p_blk_append(p, ast_new_stmt(p.ast, 7, lhs, 0, 0, 0, tok));
 }
 
+int p_parse_for_clause(struct Parser* p, int end_tok) {
+    if (p_kind(p) == end_tok) {
+        p.pos = p.pos + 1;
+        return -1;
+    }
+    if (p_kind(p) == 19) {
+        p.pos = p.pos + 1;
+        let ntok = p.pos;
+        p.pos = p.pos + 1;
+        if (p_expect(p, 26, "expected '=' in for init") == false) { return -1; }
+        let init = p_parse_expr(p);
+        if (p.had_error != 0) { return -1; }
+        if (p_expect(p, end_tok, "expected ';' after for init") == false) { return -1; }
+        return ast_new_stmt(p.ast, 1, init, -1, 0, 0, ntok);
+    }
+    let tok = p.pos;
+    let lhs = p_parse_expr(p);
+    if (p.had_error != 0) { return -1; }
+    let cop = p_compound_op(p_kind(p));
+    if (cop != 0) {
+        let otok = p.pos;
+        p.pos = p.pos + 1;
+        let rhs = p_parse_expr(p);
+        if (p.had_error != 0) { return -1; }
+        if (p_expect(p, end_tok, "expected separator in for") == false) { return -1; }
+        let comb = ast_new_expr(p.ast, 8, cop, lhs, rhs, otok);
+        return ast_new_stmt(p.ast, 3, lhs, comb, 0, 0, tok);
+    }
+    if (p_kind(p) == 26) {
+        p.pos = p.pos + 1;
+        let rhs = p_parse_expr(p);
+        if (p.had_error != 0) { return -1; }
+        if (p_expect(p, end_tok, "expected separator in for") == false) { return -1; }
+        return ast_new_stmt(p.ast, 3, lhs, rhs, 0, 0, tok);
+    }
+    if (p_expect(p, end_tok, "expected separator in for") == false) { return -1; }
+    return ast_new_stmt(p.ast, 7, lhs, 0, 0, 0, tok);
+}
+
+void p_parse_for_head(struct Parser* p) {
+    let tok = p.pos;
+    p.pos = p.pos + 1;
+    if (p_expect(p, 41, "expected '(' after 'for'") == false) { return; }
+    let init_s = p_parse_for_clause(p, 39);
+    if (p.had_error != 0) { return; }
+    let cond_e = -1;
+    if (p_kind(p) != 39) {
+        cond_e = p_parse_expr(p);
+        if (p.had_error != 0) { return; }
+    }
+    if (p_expect(p, 39, "expected ';' after for condition") == false) { return; }
+    let step_s = p_parse_for_clause(p, 42);
+    if (p.had_error != 0) { return; }
+    if (p_expect(p, 43, "expected '{' after for header") == false) { return; }
+    let sid = ast_new_stmt(p.ast, 11, init_s, cond_e, step_s, -1, tok);
+    p_blk_append(p, sid);
+    p_blk_push(p, 6, sid);
+}
+
+void p_parse_switch_head(struct Parser* p) {
+    let tok = p.pos;
+    p.pos = p.pos + 1;
+    if (p_expect(p, 41, "expected '(' after 'switch'") == false) { return; }
+    let expr = p_parse_expr(p);
+    if (p.had_error != 0) { return; }
+    if (p_expect(p, 42, "expected ')' after switch expr") == false) { return; }
+    if (p_expect(p, 43, "expected '{' after switch expr") == false) { return; }
+    let sid = ast_new_stmt(p.ast, 12, expr, -1, -1, 0, tok);
+    p_blk_append(p, sid);
+    p_blk_push(p, 7, sid);
+}
+
+bool p_try_kw_stmt(struct Parser* p) {
+    if (p_tok_is(p, p.pos, "break")) {
+        let btok = p.pos;
+        p.pos = p.pos + 1;
+        if (p_expect(p, 39, "expected ';' after break")) {
+            p_blk_append(p, ast_new_stmt(p.ast, 9, 0, 0, 0, 0, btok));
+        }
+        return true;
+    }
+    if (p_tok_is(p, p.pos, "continue")) {
+        let ctok = p.pos;
+        p.pos = p.pos + 1;
+        if (p_expect(p, 39, "expected ';' after continue")) {
+            p_blk_append(p, ast_new_stmt(p.ast, 10, 0, 0, 0, 0, ctok));
+        }
+        return true;
+    }
+    if (p_tok_is(p, p.pos, "for")) {
+        p_parse_for_head(p);
+        return true;
+    }
+    if (p_tok_is(p, p.pos, "switch")) {
+        p_parse_switch_head(p);
+        return true;
+    }
+    if (p_tok_is(p, p.pos, "case")) {
+        let ctok = p.pos;
+        p.pos = p.pos + 1;
+        let val = p_parse_expr(p);
+        if (p.had_error != 0) { return true; }
+        if (p_expect(p, 58, "expected ':' after case value")) {
+            p_blk_append(p, ast_new_stmt(p.ast, 13, val, 0, -1, 0, ctok));
+        }
+        return true;
+    }
+    if (p_tok_is(p, p.pos, "default")) {
+        let dtok = p.pos;
+        p.pos = p.pos + 1;
+        if (p_expect(p, 58, "expected ':' after default")) {
+            p_blk_append(p, ast_new_stmt(p.ast, 13, -1, 1, -1, 0, dtok));
+        }
+        return true;
+    }
+    return false;
+}
+
 void p_parse_one_stmt(struct Parser* p) {
     let k = p_kind(p);
     if (k == 44) {
@@ -241,20 +367,7 @@ void p_parse_one_stmt(struct Parser* p) {
         return;
     }
     if (k == 0) {
-        if (p_tok_is(p, p.pos, "break")) {
-            let btok = p.pos;
-            p.pos = p.pos + 1;
-            if (p_expect(p, 39, "expected ';' after break")) {
-                p_blk_append(p, ast_new_stmt(p.ast, 9, 0, 0, 0, 0, btok));
-            }
-            return;
-        }
-        if (p_tok_is(p, p.pos, "continue")) {
-            let ctok = p.pos;
-            p.pos = p.pos + 1;
-            if (p_expect(p, 39, "expected ';' after continue")) {
-                p_blk_append(p, ast_new_stmt(p.ast, 10, 0, 0, 0, 0, ctok));
-            }
+        if (p_try_kw_stmt(p)) {
             return;
         }
     }
