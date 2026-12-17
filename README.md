@@ -2,7 +2,7 @@
 
 K is a small, standalone, self-hosted systems programming language designed alongside [KrumpyOS](https://github.com/CommanderCortex/KrumpyOS).
 
-The K compiler is written in **30 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, and emits **native Linux x86-64 ELF64, Windows x86-64 PE32+ (`.exe`), and freestanding KrumpyOS kernel ELF64 binaries directly** — with **zero external assembler, linker, or libc dependencies**.
+The K compiler is written in **30 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, and emits **native Linux x86-64 ELF64, Windows x86-64 PE32+ (`.exe`), and freestanding KrumpyOS kernel ELF64 binaries directly** - with **zero external assembler, linker, or libc dependencies**.
 
 ## Quick start
 
@@ -38,18 +38,18 @@ k compile <sources...> -o <output.s> [target]
 k debug [tokens|ast|asm|trace] <sources...> [-o <out>] [target]
 ```
 
-- **`k lint`** — built-in NASA Power of 10 static analyzer (enforces ≤60-line functions, zero recursion, nesting depth ≤3, bounded fuel loops, checked return values, single upfront allocation, and Rule 5 assertion/guard density).
-- **`k debug`** — built-in multi-level debugger (**default: highest level `trace`**):
-  - `k debug tokens <srcs...>` — token stream with `<file>:<line> <start>..<end>`
-  - `k debug ast <srcs...>` — struct layouts (`size`, `align`, field offsets) and function stack frames (`[rbp-off]`)
-  - `k debug asm <srcs...> [target]` — `.text`/`.rodata` sizes, fixups, function offset map, and x86-64 assembly
-  - `k debug <srcs...> -o <exe> [target]` (default `trace`) — builds an instrumented native executable with live `-> fn` / `<- fn` call tracing and `<file>:<line>` `assert()` panics
+- **`k lint`** - built-in NASA Power of 10 static analyzer (enforces ≤60-line functions, zero recursion, nesting depth ≤3, bounded fuel loops, checked return values, single upfront allocation, and Rule 5 assertion/guard density).
+- **`k debug`** - built-in multi-level debugger (**default: highest level `trace`**):
+  - `k debug tokens <srcs...>` - token stream with `<file>:<line> <start>..<end>`
+  - `k debug ast <srcs...>` - struct layouts (`size`, `align`, field offsets) and function stack frames (`[rbp-off]`)
+  - `k debug asm <srcs...> [target]` - `.text`/`.rodata` sizes, fixups, function offset map, and x86-64 assembly
+  - `k debug <srcs...> -o <exe> [target]` (default `trace`) - builds an instrumented native executable with live `-> fn` / `<- fn` call tracing and `<file>:<line>` `assert()` panics
 
 Supported targets:
 
-- `x86_64-unknown-linux-gnu` (`linux-x86_64`, default) — System V AMD64 ABI, direct static ELF64 or `.s` assembly
-- `x86_64-windows` (`windows-x86_64`) — Microsoft x64 ABI, direct standalone PE32+ `.exe` (`kernel32.dll`-only) or `.s` assembly
-- `x86_64-krumpyos` (`krumpyos-x86_64`) — freestanding kernel ELF64 target with hardware intrinsics (`inb`/`outb`/`inw`/`outw`/`inl`/`outl`, `cli`/`sti`/`hlt`/`pause`, CR0–CR4, `lgdt`/`lidt`/`sidt`/`ltr`/`invlpg`, `rdmsr`/`wrmsr`), `interrupt` handlers (`iretq`), `packed` & `align(N)` structs/static arrays, and COM1 (`0x3F8`) serial `print()`, `assert()`, and `k debug` tracing
+- `x86_64-unknown-linux-gnu` (`linux-x86_64`, default) - System V AMD64 ABI, direct static ELF64 or `.s` assembly
+- `x86_64-windows` (`windows-x86_64`) - Microsoft x64 ABI, direct standalone PE32+ `.exe` (`kernel32.dll`-only) or `.s` assembly
+- `x86_64-krumpyos` (`krumpyos-x86_64`) - freestanding kernel ELF64 target with hardware intrinsics (`inb`/`outb`/`inw`/`outw`/`inl`/`outl`, `cli`/`sti`/`hlt`/`pause`, CR0–CR4, `lgdt`/`lidt`/`sidt`/`ltr`/`invlpg`, `rdmsr`/`wrmsr`), `interrupt` handlers (`iretq`), `packed` & `align(N)` structs/static arrays, and COM1 (`0x3F8`) serial `print()`, `assert()`, and `k debug` tracing
 
 ## Self-hosting & rebuilding K
 
@@ -103,11 +103,11 @@ See [docs/lint.md](docs/lint.md) for the exact rules enforced on `compiler/`.
 
 ## Repository map
 
-- `compiler/` — 30-module self-hosted K compiler organized into `core/`, `frontend/`, `lint/`, `backend/asm/`, `backend/x64/`, `format/`, `debug/`, and `cli/`.
-- `packaging/` — Linux `install.sh` / `uninstall.sh` and Windows WiX MSI definition (`k.wxs`).
-- `scripts/` — self-hosting (`build-selfhost.ps1`, `build-release.sh`), packaging (`package.sh`), and test suites (`test-debug.ps1`, `test-kernel.ps1`).
-- `tests/` — language conformance fixtures (`tests/k/`), debugger & Rule 5 tests (`tests/debug/`), and kernel feature tests (`tests/kernel/`).
-- `editors/vscode/` — VS Code TextMate syntax grammar and language metadata for `.k` and K assembly.
-- `linker/x86_64-krumpyos.ld` — KrumpyOS kernel ELF layout contract.
-- `docs/` — [language](docs/language.md), [architecture](docs/architecture.md), [install](docs/install.md), [lint](docs/lint.md), and [self-hosting](docs/self-hosting.md).
-- `examples/` — `hello.k` and freestanding `serial_port.k` (`x86_64-krumpyos`).
+- `compiler/` - 30-module self-hosted K compiler organized into `core/`, `frontend/`, `lint/`, `backend/asm/`, `backend/x64/`, `format/`, `debug/`, and `cli/`.
+- `packaging/` - Linux `install.sh` / `uninstall.sh` and Windows WiX MSI definition (`k.wxs`).
+- `scripts/` - self-hosting (`build-selfhost.ps1`, `build-release.sh`), packaging (`package.sh`), and test suites (`test-debug.ps1`, `test-kernel.ps1`).
+- `tests/` - language conformance fixtures (`tests/k/`), debugger & Rule 5 tests (`tests/debug/`), and kernel feature tests (`tests/kernel/`).
+- `editors/vscode/` - VS Code TextMate syntax grammar and language metadata for `.k` and K assembly.
+- `linker/x86_64-krumpyos.ld` - KrumpyOS kernel ELF layout contract.
+- `docs/` - [language](docs/language.md), [architecture](docs/architecture.md), [install](docs/install.md), [lint](docs/lint.md), and [self-hosting](docs/self-hosting.md).
+- `examples/` - `hello.k` and freestanding `serial_port.k` (`x86_64-krumpyos`).
