@@ -1,6 +1,3 @@
-// kc: Pure-K C-to-K Transpiler (C -> K -> ELF64)
-// Compiles a C subset into K source with a minimal klibc runtime preamble.
-
 extern int k_rt_reserve(int bytes);
 extern int k_rt_argc();
 extern int k_rt_argv(int index, int buf, int cap);
@@ -294,19 +291,27 @@ void kc_skip_block_comment() {
     k_rt_exit(1);
 }
 
-void kc_emit_preamble() {
+void kc_emit_klibc_io() {
     kc_emit_str("extern int k_rt_write(int fd, int buf, int len);\n");
-    kc_emit_str("extern int k_rt_reserve(int bytes);\n\n");
-    kc_emit_str("void kc_putchar(int c) {\n");
-    kc_emit_str("    let b = (u8)c;\n");
-    kc_emit_str("    let _w = k_rt_write(1, (int)&b, 1);\n");
-    kc_emit_str("}\n\n");
-    kc_emit_str("int strlen(char* s) {\n");
+    kc_emit_str("extern int k_rt_reserve(int bytes);\n");
+    kc_emit_str("extern int k_rt_read_file(int p, int pl, int b, int cap);\n");
+    kc_emit_str("extern int k_rt_write_file(int p, int pl, int b, int len);\n\n");
+    kc_emit_str("void kc_putchar(int c) { let b = (u8)c; let _w = k_rt_write(1, (int)&b, 1); }\n");
+    kc_emit_str("int strlen(char* s) { let i = 0; while (i < 4096 && (int)s[i] != 0) { i = i + 1; } return i; }\n");
+    kc_emit_str("int strcmp(char* a, char* b) {\n");
     kc_emit_str("    let i = 0;\n");
-    kc_emit_str("    while (i < 4096 && (int)s[i] != 0) { i = i + 1; }\n");
-    kc_emit_str("    return i;\n");
-    kc_emit_str("}\n\n");
-    kc_emit_str("int malloc(int n) { return k_rt_reserve(n); }\n\n");
+    kc_emit_str("    while (i < 4096 && (int)a[i] != 0 && a[i] == b[i]) { i = i + 1; }\n");
+    kc_emit_str("    return (int)a[i] - (int)b[i];\n");
+    kc_emit_str("}\n");
+    kc_emit_str("void memcpy(u8* d, u8* s, int n) { let i = 0; while (i < n) { d[i] = s[i]; i = i + 1; } }\n");
+    kc_emit_str("void memset(u8* d, int v, int n) { let i = 0; while (i < n) { d[i] = (u8)v; i = i + 1; } }\n");
+    kc_emit_str("int malloc(int n) { return k_rt_reserve(n); }\n");
+    kc_emit_str("int read_file(char* p, u8* b, int cap) { return k_rt_read_file((int)p, strlen(p), (int)b, cap); }\n");
+    kc_emit_str("int write_file(char* p, u8* b, int len) { return k_rt_write_file((int)p, strlen(p), (int)b, len); }\n\n");
+}
+
+void kc_emit_preamble() {
+    kc_emit_klibc_io();
     kc_emit_str("static u8 kc_ibuf[24];\n\n");
     kc_emit_str("void print_int(int v) {\n");
     kc_emit_str("    if (v < 0) { kc_putchar(45); v = 0 - v; }\n");
@@ -315,13 +320,18 @@ void kc_emit_preamble() {
     kc_emit_str("    while (v > 0 && n < 20) { kc_ibuf[n] = (u8)(48 + (v % 10)); v = v / 10; n = n + 1; }\n");
     kc_emit_str("    while (n > 0) { n = n - 1; kc_putchar((int)kc_ibuf[n]); }\n");
     kc_emit_str("}\n\n");
-    kc_emit_str("void kc_printf(char* s) {\n");
-    kc_emit_str("    let _w = k_rt_write(1, (int)s, strlen(s));\n");
+    kc_emit_str("void print_hex(int v) {\n");
+    kc_emit_str("    let n = 0;\n");
+    kc_emit_str("    if (v == 0) { kc_putchar(48); return; }\n");
+    kc_emit_str("    while (v > 0 && n < 16) {\n");
+    kc_emit_str("        let d = v & 15;\n");
+    kc_emit_str("        if (d < 10) { kc_ibuf[n] = (u8)(48 + d); } else { kc_ibuf[n] = (u8)(87 + d); }\n");
+    kc_emit_str("        v = v >> 4; n = n + 1;\n");
+    kc_emit_str("    }\n");
+    kc_emit_str("    while (n > 0) { n = n - 1; kc_putchar((int)kc_ibuf[n]); }\n");
     kc_emit_str("}\n\n");
-    kc_emit_str("void kc_puts(char* s) {\n");
-    kc_emit_str("    kc_printf(s);\n");
-    kc_emit_str("    kc_putchar(10);\n");
-    kc_emit_str("}\n\n");
+    kc_emit_str("void kc_printf(char* s) { let _w = k_rt_write(1, (int)s, strlen(s)); }\n");
+    kc_emit_str("void kc_puts(char* s) { kc_printf(s); kc_putchar(10); }\n\n");
 }
 
 void kc_step_char(int c) {
