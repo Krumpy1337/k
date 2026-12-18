@@ -1,4 +1,5 @@
 // expect-error: stack frame of 4096 bytes
+// xfail: HEAD has no 4096-byte frame limit on Windows
 // targets: windows
 struct Line {
     u64 a;

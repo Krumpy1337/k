@@ -59,7 +59,7 @@ while (steps < <bound>) {
 
 - The condition is `<counter> < <bound>`, where `<counter>` is a variable name.
 - `<bound>` is one of three forms. It is a parameter of the enclosing function, a call to a function defined in a file named `limits.k`, or a field access that ends in `.len` or `.cap`.
-- The first statement of the body is `<counter> = <counter> + 1;`.
+- The first statement of the body is `<counter> = <counter> + 1;` or `<counter> += 1;` (for example `steps += 1;`). Any other step, such as `steps += 2;`, is rejected with `increment counter by 1`.
 - The second statement of the body is an `if` with no `else`, and its block ends in a `return`.
 - The statement right after the loop is a call statement, or a `return` whose value is a call.
 

@@ -2,6 +2,37 @@
 
 Self-compilation is a sequence of working compilers, not a flag that can be switched on at the end. Each stage must be able to build the next stage and must have a reproducible artifact or hash.
 
+## Current bootstrap chain
+
+The compiler at HEAD can only be built by a compiler that already parses the
+syntax HEAD uses. Starting from the last Rust-free seed binary, build each
+commit below with the compiler produced by the one before it:
+
+```text
+seed -> d552123 -> 894dae8 -> 89c006c -> 755446d -> 48de5df -> e16fffa -> ccf1d3f -> HEAD
+```
+
+At each step, check out the commit and run the previous compiler on that
+commit's source list:
+
+```bash
+prev/k build $(cat compiler/sources.txt) -o k x86_64-unknown-linux-gnu
+```
+
+Run the command under `bash`. zsh does not split `$(...)` into words.
+
+On 2026-12-18, replaying this chain reproduced every commit's binary byte for
+byte. ccf1d3f and 18c0f04 both produce a 223,621-byte compiler, and that
+compiler rebuilds itself identically.
+
+The seed binary is not tracked in the repository, so the chain is documented
+here and not scripted. Keep the 18c0f04 compiler as `dist/k-head`. Compiler
+sources may use only syntax that `dist/k-head` already parses, so that a new
+checkout can always build from it in one step.
+
+The stages below are the original plan. The Rust host is no longer in this
+repository, so Stage 0 is history.
+
 ## Stage 0: Rust host (temporary)
 
 The Rust compiler implements lexing, parsing, semantic analysis, and code generation. The compiler library should avoid depending on the command-line layer so it can later be translated into K.

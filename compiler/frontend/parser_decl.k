@@ -146,6 +146,17 @@ void p_parse_fn_decl(struct Parser* p, int is_extern, int is_interrupt) {
     p_parse_fn_body(p, fid);
 }
 
+void p_add_const(struct Parser* p, int ntok, int init) {
+    let ast = p.ast;
+    if (ast.const_len >= limit_consts()) {
+        fail_capacity("consts", limit_consts());
+    }
+    let cid = ast.const_len;
+    ast.const_tok[cid] = (u64)ntok;
+    ast.const_init[cid] = (u64)init;
+    ast.const_len = cid + 1;
+}
+
 void p_parse_const_decl(struct Parser* p) {
     p.pos = p.pos + 1;
     if (p_kind(p) != 0) {
@@ -157,33 +168,14 @@ void p_parse_const_decl(struct Parser* p) {
     if (p_expect(p, 26, "expected '=' in const declaration") == false) {
         return;
     }
-    let neg = 0;
-    if (p_kind(p) == 23) {
-        neg = 1;
-        p.pos = p.pos + 1;
-    }
-    if (p_kind(p) != 1) {
-        p_error(p, "expected integer literal in const declaration");
+    let init = p_parse_expr(p);
+    if (p.had_error != 0) {
         return;
-    }
-    let val = p_parse_int_literal(p, p.pos);
-    p.pos = p.pos + 1;
-    if (neg != 0) {
-        val = 0 - val;
     }
     if (p_expect(p, 39, "expected ';' after const declaration") == false) {
         return;
     }
-    let ast = p.ast;
-    if (ast.const_len >= limit_consts()) {
-        fail_capacity("consts", limit_consts());
-    }
-    let cid = ast.const_len;
-    ast.const_file[cid] = p.tokens.file[ntok];
-    ast.const_start[cid] = p.tokens.start[ntok];
-    ast.const_end[cid] = p.tokens.end[ntok];
-    ast.const_val[cid] = (u64)val;
-    ast.const_len = cid + 1;
+    p_add_const(p, ntok, init);
 }
 
 int p_parse_align_attr(struct Parser* p) {
@@ -251,8 +243,7 @@ void p_parse_global_decl(struct Parser* p, int min_align) {
 }
 
 void p_parse_enum_body(struct Parser* p) {
-    let ast = p.ast;
-    let next_val = 0;
+    let first = 1;
     let steps = 0;
     while (steps < limit_consts()) {
         steps = steps + 1;
@@ -266,23 +257,17 @@ void p_parse_enum_body(struct Parser* p) {
         }
         let ntok = p.pos;
         p.pos = p.pos + 1;
+        let init = -1;
+        if (first != 0) {
+            init = ast_new_expr(p.ast, 1, 0, 0, 0, ntok);
+        }
         if (p_kind(p) == 26) {
             p.pos = p.pos + 1;
-            let neg = 0;
-            if (p_kind(p) == 23) { neg = 1; p.pos = p.pos + 1; }
-            if (p_kind(p) != 1) { p_error(p, "expected integer in enum"); return; }
-            next_val = p_parse_int_literal(p, p.pos);
-            p.pos = p.pos + 1;
-            if (neg != 0) { next_val = 0 - next_val; }
+            init = p_parse_expr(p);
+            if (p.had_error != 0) { return; }
         }
-        if (ast.const_len >= limit_consts()) { fail_capacity("consts", limit_consts()); }
-        let cid = ast.const_len;
-        ast.const_file[cid] = p.tokens.file[ntok];
-        ast.const_start[cid] = p.tokens.start[ntok];
-        ast.const_end[cid] = p.tokens.end[ntok];
-        ast.const_val[cid] = (u64)next_val;
-        ast.const_len = cid + 1;
-        next_val = next_val + 1;
+        p_add_const(p, ntok, init);
+        first = 0;
         if (p_kind(p) == 40) { p.pos = p.pos + 1; }
     }
     fail_steps("enum variants", limit_consts());

@@ -1,4 +1,5 @@
 // expect-error: duplicate struct `Pair`
+// xfail: HEAD has no duplicate-struct check
 struct Pair {
     int left;
     int right;

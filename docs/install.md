@@ -106,6 +106,22 @@ k compile hello.k -o hello.s x86_64-windows
 
 The default target is `x86_64-unknown-linux-gnu`.
 
+## Build release binaries
+
+Both self-hosting build scripts build Stage 1 with the host compiler, then verify the Stage 2 == Stage 3 fixpoint. The extra stage lets an older host, such as `dist/k-head`, bootstrap a compiler whose code generator has changed. Both scripts also run `k lint` on `compiler/sources.txt`, and write the Linux ELF64 binary to both `dist/k` and `dist/k-linux-x86_64`, alongside the Windows PE32+ binary at `dist/k.exe`:
+
+```sh
+# Linux (set K_HOST if k is not on PATH)
+K_HOST=./dist/k ./scripts/build-release.sh
+```
+
+```powershell
+# Windows
+.\scripts\build-selfhost.ps1
+```
+
+`dist/k` and `dist/k-linux-x86_64` are identical copies of the Stage 3 Linux ELF64 compiler. `scripts/package.sh` reads `dist/k-linux-x86_64` and `dist/k.exe` by default.
+
 ## Build the release packages
 
 ```sh

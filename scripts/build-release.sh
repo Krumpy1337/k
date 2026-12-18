@@ -13,8 +13,12 @@ mapfile -t SOURCES < <(tr -d '\r' < "$ROOT/compiler/sources.txt" | grep -v '^$')
 K_HOST="${K_HOST:-$(command -v k || echo "$DIST/k-linux-x86_64")}"
 [ -x "$K_HOST" ] || { echo "error: no executable 'k' found at $K_HOST" >&2; exit 1; }
 
+echo "=== Host -> Stage 1 (Linux ELF64) ==="
+(cd "$ROOT" && "$K_HOST" build "${SOURCES[@]}" -o "$BUILD/k-stage1" x86_64-unknown-linux-gnu)
+chmod +x "$BUILD/k-stage1"
+
 echo "=== Stage 1 -> Stage 2 (Linux ELF64) ==="
-(cd "$ROOT" && "$K_HOST" build "${SOURCES[@]}" -o "$BUILD/k-stage2" x86_64-unknown-linux-gnu)
+(cd "$ROOT" && "$BUILD/k-stage1" build "${SOURCES[@]}" -o "$BUILD/k-stage2" x86_64-unknown-linux-gnu)
 chmod +x "$BUILD/k-stage2"
 
 echo "=== Stage 2 -> Stage 3 (Linux ELF64 fixed-point check) ==="
@@ -29,4 +33,5 @@ echo "=== Self-hosted Power-of-10 lint ==="
 echo "=== Cross-compile Windows PE32+ ==="
 (cd "$ROOT" && "$BUILD/k-stage3" build "${SOURCES[@]}" -o "$DIST/k.exe" x86_64-windows)
 cp -f "$BUILD/k-stage3" "$DIST/k-linux-x86_64"
-echo "Done: $DIST/k-linux-x86_64 and $DIST/k.exe"
+cp -f "$BUILD/k-stage3" "$DIST/k"
+echo "Done: $DIST/k, $DIST/k-linux-x86_64, and $DIST/k.exe"

@@ -70,10 +70,9 @@ struct Ast {
     u64* local_scope;
     int local_len;
 
-    u64* const_file;
-    u64* const_start;
-    u64* const_end;
+    u64* const_tok;
     u64* const_val;
+    u64* const_init;
     int const_len;
 
     u64* global_file;
@@ -161,10 +160,9 @@ void ast_init_bodies(struct Ast* ast, struct Arena* arena) {
 
 void ast_init_static(struct Ast* ast, struct Arena* arena) {
     let cc = limit_consts();
-    ast.const_file = arena_words(arena, cc);
-    ast.const_start = arena_words(arena, cc);
-    ast.const_end = arena_words(arena, cc);
+    ast.const_tok = arena_words(arena, cc);
     ast.const_val = arena_words(arena, cc);
+    ast.const_init = arena_words(arena, cc);
     ast.const_len = 0;
 
     let gc = limit_globals();

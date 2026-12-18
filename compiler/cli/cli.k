@@ -54,6 +54,12 @@ char* punct_text(int kind) {
     if (kind == 55) { return "-="; }
     if (kind == 56) { return "*="; }
     if (kind == 57) { return "/="; }
+    if (kind == 59) { return "%="; }
+    if (kind == 60) { return "&="; }
+    if (kind == 61) { return "|="; }
+    if (kind == 62) { return "^="; }
+    if (kind == 63) { return "<<="; }
+    if (kind == 64) { return ">>="; }
     return "eof";
 }
 

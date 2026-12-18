@@ -21,7 +21,7 @@ Source is UTF-8, but the initial grammar is ASCII. Whitespace is insignificant. 
 
 Identifiers begin with `a-z`, `A-Z`, or `_`, followed by those characters, digits, or `_`. Decimal integer literals contain one or more digits. Character literals use single quotes and support `\\n`, `\\r`, `\\t`, `\\\\`, and `\\'`; strings use double quotes and support the same escapes plus `\\\"`. The first reserved words are `int`, `char`, `if`, `else`, `while`, `return`, `let`, `true`, and `false`; `void` is recognized in type position, and `volatile` is recognized as a pointer qualifier in type position.
 
-The operator and punctuation set includes `+ - * / = == != < <= > >= & | ^ ~ << >> ; , ( ) { } [ ] .`.
+The operator and punctuation set includes `+ - * / % = += -= *= /= %= &= |= ^= <<= >>= == != < <= > >= & | ^ ~ << >> ; , ( ) { } [ ] .`.
 
 The freestanding Linux bootstrap provides a `print(char*)` intrinsic. It
 writes the complete zero-terminated string's payload to standard output using
@@ -134,6 +134,10 @@ Every function with a non-void return type is subject to definite-return checkin
 - Infinite loops (`while (true)` or `while (1)`) are recognized as non-fallthrough blocks: execution cannot proceed past the loop body.
 - Missing returns on any branch in a non-void function trigger a semantic compile error.
 
+`break` leaves the innermost `while`, `for`, or `switch`. `continue` jumps to the next iteration of the innermost `while` or `for`, so inside a `switch` it applies to the enclosing loop. Using `break` outside a loop or `switch`, or `continue` outside a loop, is a compile-time error.
+
+Each `case` label must be a constant expression: an integer, character, or boolean literal, a constant or enum member, or an expression that folds to one. `case f():` is a compile-time error.
+
 ## Integer Signedness, Overflow, and Conversions
 
 Integer arithmetic and comparisons adhere to strict signedness semantics:
@@ -141,6 +145,136 @@ Integer arithmetic and comparisons adhere to strict signedness semantics:
 - **Unsigned types**: `u8`, `u16`, `u32`, `u64`, `char`, `bool`, and pointers. Comparisons lower to unsigned conditions (`jb`, `jbe`, `ja`, `jae`, `setb`, etc.). Division and modulo lower to zero-extended unsigned operations (`xor rdx, rdx; div`). Right shift lowers to logical shift (`shr`).
 - **Overflow behavior**: Integer overflow is defined as two's complement wrapping arithmetic.
 - **Conversions**: Explicit casts `(type)expr` between scalar types are supported. Widening sign-extends signed types and zero-extends unsigned types; narrowing emits register truncations to match the target bit width.
+
+## Compound Assignment
+
+Compound assignment updates a target in place using one of ten operators: `+=`, `-=`, `*=`, `/=`, `%=`, `&=`, `|=`, `^=`, `<<=`, `>>=`.
+
+```k
+total += delta;
+mask &= 0xFF;
+flags <<= 3;
+```
+
+Compound assignment works on local variables, global (`static`) variables, struct fields, pointer dereferences (`*p`), and indexed elements (`p[i]`):
+
+```k
+static int g;
+static u64 tbl[4];
+
+void update(struct Counter* c, int* p, int i) {
+    let x = 1;
+    x += 2;
+    g -= 1;
+    c.count *= 3;
+    *p |= 4;
+    p[i] ^= 1;
+    tbl[2] >>= 1;
+}
+```
+
+A compound assignment target must not contain a function call. Targets with a call are rejected at compile time with the error `compound assignment target must not contain calls`:
+
+```k
+p[g()] += 5; // error: compound assignment target must not contain calls
+```
+
+The target of `=` or a compound assignment must be a local, a non-array global, a struct field, a dereference, or an indexed element. Assigning to a constant, an enum member, a literal, or a global array name is a compile-time error (`assignment target is not assignable`).
+
+Address sub-expressions in the target are evaluated twice; the target location itself is read once and written once. For example, `p[i] += 1` evaluates `p` and `i` twice, and `tbl[*STATUS] |= 1` reads `*STATUS` twice:
+
+```k
+p[i] += 1;           // evaluates p and i twice; reads and writes p[i] once
+tbl[*STATUS] |= 1;   // reads *STATUS twice; reads and writes the table slot once
+```
+
+## Constants and Enums
+
+Top-level `const` and `enum` declarations define compile-time integer constants. Enums may be named or anonymous:
+
+```k
+const PAGE_SIZE = 4096;
+
+enum Mode {
+    READ = 0,
+    WRITE = 1,
+}
+
+enum {
+    ERR = -1,
+    OK = 0,
+    MASK = 0xFF,
+}
+```
+
+Values can be explicit, negative, or hexadecimal. An implicit enum member gets the value of the previous member plus 1, or `0` when it is the first member:
+
+```k
+enum Flags {
+    ZERO,         // 0
+    A = 1,        // 1
+    B = 1 << 3,   // 8
+    C,            // 9 (previous member + 1)
+    AB = A | B,   // 9
+}
+```
+
+Initializers are constant expressions. Expressions such as `1 << 3` or `A | B` and references to earlier constants or enum members are allowed:
+
+```k
+const SHIFT = 3;
+const BIT = 1 << SHIFT;
+const COMBINED = BIT | 1;
+```
+
+Constants are resolved in declaration order. A forward reference to a later constant is a compile-time error:
+
+```k
+const FIRST = SECOND + 1; // error: forward reference to later constant
+const SECOND = 2;
+```
+
+A non-constant initializer is a compile-time error:
+
+```k
+const BAD = get_value(); // error: non-constant initializer
+```
+
+Constant and enum member names share one namespace. Declaring the same name twice is a compile-time error (`duplicate constant`).
+
+## Constant Folding
+
+Integer-literal expressions using `+`, `-`, `*`, `/`, `%`, `&`, `|`, `^`, `<<`, `>>`, and unary `~` and `-` are folded at compile time:
+
+```k
+let a = 1 << 3;   // folded to 8
+let b = -7 / 2;   // folded to -3
+let c = -7 % 2;   // folded to -1
+let d = -8 >> 1;  // folded to -4
+let e = ~0;       // folded to -1
+```
+
+Division (`/`) and remainder (`%`) are not folded when the divisor is `0` or when the operands are `(INT_MIN, -1)`:
+
+```k
+if (zero != 0) {
+    let x = 1 / 0;                      // not folded at compile time
+    let y = (-9223372036854775807 - 1) / -1; // not folded at compile time
+}
+```
+
+Shifts (`<<` and `>>`) are folded only when the shift count is in `0`–`63`:
+
+```k
+let ok = 1 << 63;    // folded at compile time
+let big = 1 << 64;   // not folded at compile time
+```
+
+Folded results have type `int`:
+
+```k
+let n = (20 + 22) * 1; // folded integer literal of type int
+```
 
 ## Extern declarations
 

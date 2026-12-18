@@ -1,4 +1,4 @@
-// expect-error: undefined name `missing`
+// expect-error: unknown identifier
 int main() {
     return missing;
 }

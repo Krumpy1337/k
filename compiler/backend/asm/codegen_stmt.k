@@ -63,6 +63,118 @@ void cg_emit_if(struct Codegen* cg, int sid) {
     }
 }
 
+void cg_emit_simple_stmt(struct Codegen* cg, int sid) {
+    let ast = cg.ast;
+    let k = (int)ast.stmt_kind[sid];
+    if (k == 3) {
+        cg_emit_assign(cg, (int)ast.stmt_a[sid], (int)ast.stmt_b[sid]);
+        return;
+    }
+    cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
+    out_text(cg.out, "  pop rax\n");
+    cg.stack_depth = cg.stack_depth - 1;
+    if (k == 1) {
+        cg_emit_local_store(cg, (int)ast.stmt_b[sid]);
+    }
+}
+
+void cg_emit_while(struct Codegen* cg, int sid) {
+    let ast = cg.ast;
+    let l_cond = cg_fresh_label(cg);
+    let l_end = cg_fresh_label(cg);
+    let bd = (int)ast.stmt_b[sid];
+    cg_emit_label_def(cg, l_cond);
+    cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
+    cg_emit_jz(cg, l_end);
+    cg_sk_push(cg, 4, cg.loop_cond_lbl, cg.loop_end_lbl);
+    cg_sk_push(cg, 2, l_end, 0);
+    cg_sk_push(cg, 3, l_cond, 0);
+    cg.loop_cond_lbl = l_cond;
+    cg.loop_end_lbl = l_end;
+    if (bd >= 0) {
+        cg_sk_push(cg, 1, bd, 0);
+    }
+}
+
+void cg_emit_for(struct Codegen* cg, int sid) {
+    let ast = cg.ast;
+    let init_s = (int)ast.stmt_a[sid];
+    let cond_e = (int)ast.stmt_b[sid];
+    let step_s = (int)ast.stmt_c[sid];
+    let body_s = (int)ast.stmt_d[sid];
+    if (init_s >= 0) {
+        cg_emit_simple_stmt(cg, init_s);
+    }
+    let l_cond = cg_fresh_label(cg);
+    let l_step = cg_fresh_label(cg);
+    let l_end = cg_fresh_label(cg);
+    cg_emit_label_def(cg, l_cond);
+    if (cond_e >= 0) {
+        cg_emit_expr(cg, cond_e, 0);
+        cg_emit_jz(cg, l_end);
+    }
+    cg_sk_push(cg, 4, cg.loop_cond_lbl, cg.loop_end_lbl);
+    cg_sk_push(cg, 2, l_end, 0);
+    cg_sk_push(cg, 3, l_cond, 0);
+    if (step_s >= 0) {
+        cg_sk_push(cg, 1, step_s, 0);
+    }
+    cg_sk_push(cg, 2, l_step, 0);
+    cg.loop_cond_lbl = l_step;
+    cg.loop_end_lbl = l_end;
+    if (body_s >= 0) {
+        cg_sk_push(cg, 1, body_s, 0);
+    }
+}
+
+int cg_emit_switch_cases(struct Codegen* cg, int body) {
+    let ast = cg.ast;
+    let cur = body;
+    let l_def = -1;
+    let steps = 0;
+    while (steps < limit_stmts()) {
+        steps = steps + 1;
+        if (cur < 0) { return l_def; }
+        if ((int)ast.stmt_kind[cur] == 13) {
+            let lc = cg_fresh_label(cg);
+            ast.stmt_c[cur] = (u64)lc;
+            if ((int)ast.stmt_b[cur] != 0) {
+                l_def = lc;
+            } else {
+                cg_emit_expr(cg, (int)ast.stmt_a[cur], 0);
+                out_text(cg.out, "  pop rax\n  cmp r11, rax\n  je .L");
+                out_decimal(cg.out, lc);
+                out_text(cg.out, "\n");
+                cg.stack_depth = cg.stack_depth - 1;
+            }
+        }
+        cur = (int)ast.stmt_next[cur];
+    }
+    fail_steps("cg switch cases", limit_stmts());
+    return l_def;
+}
+
+void cg_emit_switch(struct Codegen* cg, int sid) {
+    let ast = cg.ast;
+    let body = (int)ast.stmt_b[sid];
+    cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
+    out_text(cg.out, "  pop r11\n");
+    cg.stack_depth = cg.stack_depth - 1;
+    let l_end = cg_fresh_label(cg);
+    let l_def = cg_emit_switch_cases(cg, body);
+    if (l_def >= 0) {
+        cg_emit_jmp(cg, l_def);
+    } else {
+        cg_emit_jmp(cg, l_end);
+    }
+    cg_sk_push(cg, 4, cg.loop_cond_lbl, cg.loop_end_lbl);
+    cg_sk_push(cg, 2, l_end, 0);
+    cg.loop_end_lbl = l_end;
+    if (body >= 0) {
+        cg_sk_push(cg, 1, body, 0);
+    }
+}
+
 void cg_emit_stmt_cf(struct Codegen* cg, int sid, int k) {
     let ast = cg.ast;
     if (k == 4) {
@@ -70,17 +182,7 @@ void cg_emit_stmt_cf(struct Codegen* cg, int sid, int k) {
         return;
     }
     if (k == 5) {
-        let l_cond = cg_fresh_label(cg);
-        let l_end = cg_fresh_label(cg);
-        let bd = (int)ast.stmt_b[sid];
-        cg_emit_label_def(cg, l_cond);
-        cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
-        cg_emit_jz(cg, l_end);
-        cg_sk_push(cg, 2, l_end, 0);
-        cg_sk_push(cg, 3, l_cond, 0);
-        if (bd >= 0) {
-            cg_sk_push(cg, 1, bd, 0);
-        }
+        cg_emit_while(cg, sid);
         return;
     }
     if (k == 6) {
@@ -95,12 +197,11 @@ void cg_emit_stmt_cf(struct Codegen* cg, int sid, int k) {
         cg_emit_jmp(cg, cg.return_label);
         return;
     }
-    if (k == 7) {
-        cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
-        out_text(cg.out, "  pop rax\n");
-        cg.stack_depth = cg.stack_depth - 1;
-        return;
-    }
+    if (k == 9) { cg_emit_jmp(cg, cg.loop_end_lbl); return; }
+    if (k == 10) { cg_emit_jmp(cg, cg.loop_cond_lbl); return; }
+    if (k == 11) { cg_emit_for(cg, sid); return; }
+    if (k == 12) { cg_emit_switch(cg, sid); return; }
+    if (k == 13) { cg_emit_label_def(cg, (int)ast.stmt_c[sid]); return; }
     let bd = (int)ast.stmt_a[sid];
     if (bd >= 0) {
         cg_sk_push(cg, 1, bd, 0);
@@ -108,20 +209,12 @@ void cg_emit_stmt_cf(struct Codegen* cg, int sid, int k) {
 }
 
 void cg_emit_one_stmt(struct Codegen* cg, int sid) {
-    let ast = cg.ast;
-    let k = (int)ast.stmt_kind[sid];
-    if (k == 1) {
-        cg_emit_expr(cg, (int)ast.stmt_a[sid], 0);
-        out_text(cg.out, "  pop rax\n");
-        cg.stack_depth = cg.stack_depth - 1;
-        cg_emit_local_store(cg, (int)ast.stmt_b[sid]);
+    let k = (int)cg.ast.stmt_kind[sid];
+    if (k == 1 || k == 3 || k == 7) {
+        cg_emit_simple_stmt(cg, sid);
         return;
     }
     if (k == 2) {
-        return;
-    }
-    if (k == 3) {
-        cg_emit_assign(cg, (int)ast.stmt_a[sid], (int)ast.stmt_b[sid]);
         return;
     }
     cg_emit_stmt_cf(cg, sid, k);
@@ -158,7 +251,12 @@ void cg_spill_params(struct Codegen* cg, int fid) {
     fail_steps("cg spill params", limit_params());
 }
 
-void cg_dispatch_item(struct Codegen* cg, int kind, int a) {
+void cg_dispatch_item(struct Codegen* cg, int kind, int a, int b) {
+    if (kind == 4) {
+        cg.loop_cond_lbl = a;
+        cg.loop_end_lbl = b;
+        return;
+    }
     if (kind == 2) {
         cg_emit_label_def(cg, a);
         return;
@@ -191,7 +289,8 @@ void cg_emit_fn_body(struct Codegen* cg, int fid) {
         cg.sk_len = cg.sk_len - 1;
         let kind = (int)cg.sk_kind[cg.sk_len];
         let a = (int)cg.sk_a[cg.sk_len];
-        cg_dispatch_item(cg, kind, a);
+        let b = (int)cg.sk_b[cg.sk_len];
+        cg_dispatch_item(cg, kind, a, b);
     }
     fail_steps("cg fn body", limit_stmts());
 }

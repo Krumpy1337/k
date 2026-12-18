@@ -1,5 +1,4 @@
-# Shared fixture helpers, sourced by tests/k/check-headers.sh,
-# scripts/conformance.sh and scripts/differential.sh. POSIX sh.
+# Shared fixture helpers, sourced by scripts/test-k.sh and tests/k/check-headers.sh. POSIX sh.
 #
 # A fixture header is the run of `// key: value` lines at the top of the file.
 

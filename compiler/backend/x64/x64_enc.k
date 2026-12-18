@@ -128,57 +128,60 @@ void x_push_imm(struct X64* x, int imm) {
     x_push_r(x, 0);
 }
 
-void x_add_ri32(struct X64* x, int reg, int imm) {
+bool x_fits_i8(int v) {
+    return v >= -128 && v <= 127;
+}
+
+bool x_fits_i32(int v) {
+    return v >= -2147483648 && v <= 2147483647;
+}
+
+void x_alu_ri(struct X64* x, int digit, int reg, int imm) {
     x_rex(x, 1, 0, reg);
-    if (imm >= -128) {
-        if (imm <= 127) {
-            x_u8(x, 131);
-            x_u8(x, 192 + (reg & 7));
-            x_u8(x, imm & 255);
-            return;
-        }
+    if (x_fits_i8(imm)) {
+        x_u8(x, 131);
+        x_u8(x, 192 + digit * 8 + (reg & 7));
+        x_u8(x, imm & 255);
+        return;
     }
     x_u8(x, 129);
-    x_u8(x, 192 + (reg & 7));
+    x_u8(x, 192 + digit * 8 + (reg & 7));
     x_u32(x, imm);
+}
+
+void x_add_ri32(struct X64* x, int reg, int imm) {
+    x_alu_ri(x, 0, reg, imm);
 }
 
 void x_sub_ri32(struct X64* x, int reg, int imm) {
-    x_rex(x, 1, 0, reg);
-    if (imm >= -128) {
-        if (imm <= 127) {
-            x_u8(x, 131);
-            x_u8(x, 232 + (reg & 7));
-            x_u8(x, imm & 255);
-            return;
-        }
-    }
-    x_u8(x, 129);
-    x_u8(x, 232 + (reg & 7));
-    x_u32(x, imm);
+    x_alu_ri(x, 5, reg, imm);
 }
 
-void x_shl_ri8(struct X64* x, int reg, int count) {
+void x_shift_ri8(struct X64* x, int digit, int reg, int count) {
     x_rex(x, 1, 0, reg);
     x_u8(x, 193);
-    x_u8(x, 224 + (reg & 7));
+    x_u8(x, 192 + digit * 8 + (reg & 7));
     x_u8(x, count & 63);
+}
+
+void x_mov32_rr(struct X64* x, int dst, int src) {
+    x_rex_opt(x, src, dst);
+    x_u8(x, 137);
+    x_u8(x, 192 + ((src & 7) * 8) + (dst & 7));
 }
 
 void x_imul_ri32(struct X64* x, int reg, int imm) {
     if (imm == 1) { return; }
     if (imm == 2) { x_alu_rr(x, 1, reg, reg); return; }
-    if (imm == 4) { x_shl_ri8(x, reg, 2); return; }
-    if (imm == 8) { x_shl_ri8(x, reg, 3); return; }
-    if (imm == 16) { x_shl_ri8(x, reg, 4); return; }
-    if (imm >= -128) {
-        if (imm <= 127) {
-            x_rex(x, 1, reg, reg);
-            x_u8(x, 107);
-            x_u8(x, 192 + ((reg & 7) * 8) + (reg & 7));
-            x_u8(x, imm & 255);
-            return;
-        }
+    if (imm == 4) { x_shift_ri8(x, 4, reg, 2); return; }
+    if (imm == 8) { x_shift_ri8(x, 4, reg, 3); return; }
+    if (imm == 16) { x_shift_ri8(x, 4, reg, 4); return; }
+    if (x_fits_i8(imm)) {
+        x_rex(x, 1, reg, reg);
+        x_u8(x, 107);
+        x_u8(x, 192 + ((reg & 7) * 8) + (reg & 7));
+        x_u8(x, imm & 255);
+        return;
     }
     x_rex(x, 1, reg, reg);
     x_u8(x, 105);

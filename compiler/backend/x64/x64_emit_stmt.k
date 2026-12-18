@@ -27,20 +27,30 @@ int x_inv_jcc(int op, bool is_signed) {
     return 130;
 }
 
+void x_emit_cmp_operands(struct X64* x, int bl, int br) {
+    let ast = x.ast;
+    x_emit_expr(x, bl, 0);
+    if ((int)ast.expr_kind[br] == 1 && x_fits_i32((int)ast.expr_a[br])) {
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+        x_alu_ri(x, 7, 0, (int)ast.expr_a[br]);
+        return;
+    }
+    let sc = x_reg_scratch(x.target);
+    x_emit_expr(x, br, 0);
+    x_pop_r(x, sc);
+    x_pop_r(x, 0);
+    x.stack_depth = x.stack_depth - 2;
+    x_alu_rr(x, 57, 0, sc);
+}
+
 void x_emit_cond_jz(struct X64* x, int cond_id, int lbl) {
     let ast = x.ast;
     if ((int)ast.expr_kind[cond_id] == 8) {
         let op = (int)ast.expr_a[cond_id];
         if (op >= 27 && op <= 32) {
             let bl = (int)ast.expr_b[cond_id];
-            let br = (int)ast.expr_c[cond_id];
-            let sc = x_reg_scratch(x.target);
-            x_emit_expr(x, bl, 0);
-            x_emit_expr(x, br, 0);
-            x_pop_r(x, sc);
-            x_pop_r(x, 0);
-            x.stack_depth = x.stack_depth - 2;
-            x_alu_rr(x, 57, 0, sc);
+            x_emit_cmp_operands(x, bl, (int)ast.expr_c[cond_id]);
             x_jcc_label(x, x_inv_jcc(op, ty_is_signed((int)ast.expr_type[bl])), lbl);
             return;
         }
@@ -61,14 +71,14 @@ bool x_try_local_inc(struct X64* x, int lhs, int rhs) {
     if ((int)ast.expr_a[rl] != lid) { return false; }
     if (ast_type_size(ast, (int)ast.local_type[lid]) != 8) { return false; }
     let imm = (int)ast.expr_a[rr];
+    if (!x_fits_i32(imm)) { return false; }
     let lreg = (int)x.local_reg[lid];
     if (lreg != 0) {
         if (op == 22) { x_add_ri32(x, lreg, imm); } else { x_sub_ri32(x, lreg, imm); }
         return true;
     }
-    if (imm < -128 || imm > 127) { return false; }
     let disp = 0 - (int)ast.local_offset[lid];
-    if (disp < -128 || disp > 127) { return false; }
+    if (!x_fits_i8(imm) || !x_fits_i8(disp)) { return false; }
     x_u8(x, 72);
     x_u8(x, 131);
     if (op == 22) { x_u8(x, 69); } else { x_u8(x, 109); }
@@ -362,7 +372,12 @@ void x_dispatch_item(struct X64* x, int kind, int a, int b) {
     if (nxt >= 0) {
         x_sk_push(x, 1, nxt, 0);
     }
+    let depth = x.stack_depth;
     x_emit_one_stmt(x, a);
+    if (x.stack_depth != depth) {
+        write_text(2, "error: x64 internal: stack depth changed across a statement\n");
+        k_rt_exit(1);
+    }
 }
 
 void x_emit_fn_body(struct X64* x, int fid) {

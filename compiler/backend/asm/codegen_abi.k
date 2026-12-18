@@ -9,6 +9,8 @@ struct Codegen {
     int next_label;
     int return_label;
     int stack_depth;
+    int loop_cond_lbl;
+    int loop_end_lbl;
 
     u64* str_tok;
     int str_len;
@@ -35,6 +37,8 @@ void cg_init(struct Codegen* cg, struct Arena* arena, struct Ast* ast, struct To
     cg.next_label = 0;
     cg.return_label = 0;
     cg.stack_depth = 0;
+    cg.loop_cond_lbl = -1;
+    cg.loop_end_lbl = -1;
 
     cg.str_tok = arena_words(arena, limit_strings());
     cg.str_len = 0;

@@ -176,6 +176,10 @@ void out_flush(struct Out* out) {
 }
 
 void out_signed(struct Out* out, int value) {
+    if (value < 0 && 0 - value < 0) {
+        out_text(out, "-9223372036854775808");
+        return;
+    }
     if (value < 0) {
         out_byte(out, 45);
         out_decimal(out, 0 - value);

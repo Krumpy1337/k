@@ -184,6 +184,12 @@ int p_compound_op(int k) {
     if (k == 55) { return 23; }
     if (k == 56) { return 24; }
     if (k == 57) { return 25; }
+    if (k == 59) { return 50; }
+    if (k == 60) { return 33; }
+    if (k == 61) { return 34; }
+    if (k == 62) { return 35; }
+    if (k == 63) { return 37; }
+    if (k == 64) { return 38; }
     return 0;
 }
 

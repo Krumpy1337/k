@@ -166,8 +166,7 @@ void x_emit_cast(struct X64* x, int ty) {
         return;
     }
     if (b == 5) {
-        x_u8(x, 137);
-        x_u8(x, 192);
+        x_mov32_rr(x, 0, 0);
         return;
     }
     if (b == 7) {
@@ -177,8 +176,7 @@ void x_emit_cast(struct X64* x, int ty) {
     }
 }
 
-void x_emit_cmp(struct X64* x, int op, bool is_signed) {
-    x_alu_rr(x, 57, 0, x_reg_scratch(x.target));
+void x_setcc_op(struct X64* x, int op, bool is_signed) {
     if (op == 27) { x_setcc_al(x, 148); return; }
     if (op == 28) { x_setcc_al(x, 149); return; }
     if (op == 29) {
@@ -211,7 +209,103 @@ void x_emit_shift(struct X64* x, int op, bool is_signed) {
     x_u8(x, 232);
 }
 
+int x_pow2_shift(int v) {
+    if (v <= 0 || (v & (v - 1)) != 0) {
+        return -1;
+    }
+    let k = 0;
+    let r = v;
+    if ((r >> 32) != 0) { k = k + 32; r = r >> 32; }
+    if ((r >> 16) != 0) { k = k + 16; r = r >> 16; }
+    if ((r >> 8) != 0) { k = k + 8; r = r >> 8; }
+    if ((r >> 4) != 0) { k = k + 4; r = r >> 4; }
+    if ((r >> 2) != 0) { k = k + 2; r = r >> 2; }
+    if ((r >> 1) != 0) { k = k + 1; }
+    return k;
+}
+
+bool x_rhs_imm(struct X64* x, int id) {
+    let ast = x.ast;
+    let rhs = (int)ast.expr_c[id];
+    if ((int)ast.expr_kind[rhs] != 1) {
+        return false;
+    }
+    let op = (int)ast.expr_a[id];
+    let v = (int)ast.expr_a[rhs];
+    let uns = !ty_is_signed((int)ast.expr_type[(int)ast.expr_b[id]]);
+    let k = x_pow2_shift(v);
+    if (k >= 0) {
+        if (op == 24) { return true; }
+        if (op == 25) { return k == 0 || uns; }
+        if (op == 50) { return k == 0 || (uns && k <= 32); }
+    }
+    if (op == 37 || op == 38) {
+        return v >= 0 && v <= 63;
+    }
+    if (!x_fits_i32(v)) {
+        return false;
+    }
+    return (op >= 22 && op <= 24) || (op >= 27 && op <= 35);
+}
+
+bool x_emit_strength_reduce(struct X64* x, int op, int v) {
+    let k = x_pow2_shift(v);
+    if (k < 0) {
+        return false;
+    }
+    if (op == 24) {
+        x_shift_ri8(x, 4, 0, k);
+        return true;
+    }
+    if (op == 25) {
+        x_shift_ri8(x, 5, 0, k);
+        return true;
+    }
+    if (op != 50) {
+        return false;
+    }
+    if (k == 0) {
+        x_mov_ri32(x, 0, 0);
+    } else if (k == 32) {
+        x_mov32_rr(x, 0, 0);
+    } else {
+        x_alu_ri(x, 4, 0, v - 1);
+    }
+    return true;
+}
+
+void x_emit_binop_imm(struct X64* x, int id) {
+    let ast = x.ast;
+    let op = (int)ast.expr_a[id];
+    let v = (int)ast.expr_a[(int)ast.expr_c[id]];
+    let is_signed = ty_is_signed((int)ast.expr_type[(int)ast.expr_b[id]]);
+    if ((op == 24 || op == 25) && v == 1) { return; }
+    if ((op == 37 || op == 38) && v == 0) { return; }
+    x_pop_r(x, 0);
+    if (!x_emit_strength_reduce(x, op, v)) {
+        if (op == 22) { x_alu_ri(x, 0, 0, v); }
+        if (op == 23) { x_alu_ri(x, 5, 0, v); }
+        if (op == 24) { x_imul_ri32(x, 0, v); }
+        if (op == 33) { x_alu_ri(x, 4, 0, v); }
+        if (op == 34) { x_alu_ri(x, 1, 0, v); }
+        if (op == 35) { x_alu_ri(x, 6, 0, v); }
+        if (op == 37) { x_shift_ri8(x, 4, 0, v); }
+        if (op == 38) {
+            if (is_signed) { x_shift_ri8(x, 7, 0, v); } else { x_shift_ri8(x, 5, 0, v); }
+        }
+        if (op >= 27 && op <= 32) {
+            x_alu_ri(x, 7, 0, v);
+            x_setcc_op(x, op, is_signed);
+        }
+    }
+    x_push_r(x, 0);
+}
+
 void x_emit_binop(struct X64* x, int id) {
+    if (x_rhs_imm(x, id)) {
+        x_emit_binop_imm(x, id);
+        return;
+    }
     let ast = x.ast;
     let op = (int)ast.expr_a[id];
     let lty = (int)ast.expr_type[(int)ast.expr_b[id]];
@@ -229,10 +323,9 @@ void x_emit_binop(struct X64* x, int id) {
     if (op == 35) { x_alu_rr(x, 49, 0, sc); }
     if (op == 37) { x_emit_shift(x, op, ty_is_signed(lty)); }
     if (op == 38) { x_emit_shift(x, op, ty_is_signed(lty)); }
-    if (op >= 27) {
-        if (op <= 32) {
-            x_emit_cmp(x, op, ty_is_signed(lty));
-        }
+    if (op >= 27 && op <= 32) {
+        x_alu_rr(x, 57, 0, sc);
+        x_setcc_op(x, op, ty_is_signed(lty));
     }
     x_push_r(x, 0);
     x.stack_depth = x.stack_depth + 1;
@@ -370,7 +463,9 @@ void x_visit_expr(struct X64* x, int id, int want_addr) {
             return;
         }
         x_ek_push(x, 2, id, want_addr);
-        x_ek_push(x, 1, (int)ast.expr_c[id], 0);
+        if (!x_rhs_imm(x, id)) {
+            x_ek_push(x, 1, (int)ast.expr_c[id], 0);
+        }
         x_ek_push(x, 1, (int)ast.expr_b[id], 0);
         return;
     }

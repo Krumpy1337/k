@@ -370,6 +370,11 @@ void cg_visit_expr(struct Codegen* cg, int id, int want_addr) {
 void cg_finish_leaf(struct Codegen* cg, int id, int k, int want_addr) {
     let ast = cg.ast;
     if (k == 1) {
+        if ((int)ast.expr_a[id] == 0) {
+            out_text(cg.out, "  xor eax, eax\n  push rax\n");
+            cg.stack_depth = cg.stack_depth + 1;
+            return;
+        }
         out_text(cg.out, "  mov rax, ");
         out_signed(cg.out, (int)ast.expr_a[id]);
         out_text(cg.out, "\n  push rax\n");

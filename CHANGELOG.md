@@ -2,6 +2,17 @@
 
 All notable changes to K will be recorded here. The project is pre-1.0, so syntax and compiler behavior may change between releases.
 
+## Unreleased
+
+- **Compound assignment operators:** Added `%=`, `&=`, `|=`, `^=`, `<<=`, and `>>=` alongside `+=`, `-=`, `*=`, and `/=` across locals, globals, struct fields, pointer dereferences (`*p`), and indexed elements (`p[i]`). Fixed double resolution on global/array targets and added a semantic check rejecting function calls inside compound assignment targets (`compound assignment target must not contain calls`).
+- **Constants and enums with constant-expression initializers:** Added compile-time constant expression evaluation in `const` and named/anonymous `enum` declarations (supporting explicit, negative, and hex values, implicit auto-increment, and references to earlier constants while rejecting forward references and non-constant initializers).
+- **Constant folding:** Extended compile-time folding in semantic analysis to integer-literal expressions using `/`, `%`, `<<`, `>>`, `~`, and the other arithmetic/bitwise operators, guarding division/modulo by `0`, `(INT_MIN, -1)`, and shifts outside `0`–`63`.
+- **x86-64 immediate & strength-reduction codegen:** Added immediate-form ALU, multiply, shift, and compare encodings (`imm8`/`imm32`), power-of-two strength reduction for `*`, unsigned `/`, and unsigned `%`, and statement-level stack-depth assertions.
+- **Assembly backend (`k compile`):** Added `for`, `break`, `continue`, and `switch`. Before this change the backend emitted every case body in sequence and overflowed its statement stack on `for`. It now also prints `INT_MIN` immediates correctly.
+- **Bootstrap scripts:** `build-release.sh` and `build-selfhost.ps1` build Stage 1 with the host compiler before the Stage 2 == Stage 3 check, so an older host such as `dist/k-head` can bootstrap a changed code generator.
+- **Semantic checks:** Rejected `break` outside a loop or `switch`, `continue` outside a loop, non-constant `case` labels, assignment to constants and other non-assignable targets, and duplicate constant names. Each of these used to compile and then crash or miscompile.
+- **Test runner (`scripts/test-k.sh`):** Added a unified fixture runner exercising the direct x64 backend, the assembly (`k compile` → `as` → `ld`) backend, and `tests/lint/` checks.
+
 ## 0.1.0 - 2026-12-16 (Standalone Self-Hosted Release)
 
 - **Full self-hosting & Power of 10 overhaul:** Rebuilt the K-written compiler across 26 modular `.k` files (`compiler/sources.txt`) strictly following NASA's Power of 10 rules (≤60 lines/fn, zero recursion, nesting depth ≤3, bounded fuel loops, single upfront bump arena, checked returns).

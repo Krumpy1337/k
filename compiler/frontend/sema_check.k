@@ -52,25 +52,49 @@ void sema_visit_expr(struct Sema* s, int id) {
     }
 }
 
-void sema_fold_bin_const(struct Ast* ast, int id, int op, int lv, int rv) {
-    let res = 0;
-    let ok = 0;
-    if (op == 22) { res = lv + rv; ok = 1; }
-    if (op == 23) { res = lv - rv; ok = 1; }
-    if (op == 24) { res = lv * rv; ok = 1; }
-    if (op == 33) { res = lv & rv; ok = 1; }
-    if (op == 34) { res = lv | rv; ok = 1; }
-    if (op == 35) { res = lv ^ rv; ok = 1; }
-    if (op == 37) { res = lv << rv; ok = 1; }
-    if (ok == 0) {
-        return;
-    }
+void sema_fold_to_lit(struct Ast* ast, int id, int value) {
     ast.expr_kind[id] = (u64)1;
-    ast.expr_a[id] = (u64)res;
+    ast.expr_a[id] = (u64)value;
     ast.expr_type[id] = (u64)ty_int();
 }
 
-void sema_try_fold_bin(struct Ast* ast, int id, int op) {
+bool sema_fold_defined(int op, int lv, int rv) {
+    if (op == 25 || op == 50) {
+        if (rv == 0) { return false; }
+        return rv != -1 || lv != (int)((u64)1 << (u64)63);
+    }
+    if (op == 37 || op == 38) {
+        return rv >= 0 && rv <= 63;
+    }
+    return true;
+}
+
+void sema_fold_bin_const(struct Ast* ast, int id, int op, int lv, int rv) {
+    if (sema_fold_defined(op, lv, rv) == false) { return; }
+    if (op == 22) { sema_fold_to_lit(ast, id, lv + rv); }
+    if (op == 23) { sema_fold_to_lit(ast, id, lv - rv); }
+    if (op == 24) { sema_fold_to_lit(ast, id, lv * rv); }
+    if (op == 25) { sema_fold_to_lit(ast, id, lv / rv); }
+    if (op == 50) { sema_fold_to_lit(ast, id, lv % rv); }
+    if (op == 33) { sema_fold_to_lit(ast, id, lv & rv); }
+    if (op == 34) { sema_fold_to_lit(ast, id, lv | rv); }
+    if (op == 35) { sema_fold_to_lit(ast, id, lv ^ rv); }
+    if (op == 37) { sema_fold_to_lit(ast, id, lv << rv); }
+    if (op == 38) { sema_fold_to_lit(ast, id, lv >> rv); }
+}
+
+void sema_fold_expr(struct Ast* ast, int id) {
+    let k = (int)ast.expr_kind[id];
+    let op = (int)ast.expr_a[id];
+    if (k == 6) {
+        let bid = (int)ast.expr_b[id];
+        if ((int)ast.expr_kind[bid] != 1) { return; }
+        let v = (int)ast.expr_a[bid];
+        if (op == 1) { sema_fold_to_lit(ast, id, 0 - v); }
+        if (op == 2) { sema_fold_to_lit(ast, id, ~v); }
+        return;
+    }
+    if (k != 8) { return; }
     let lid = (int)ast.expr_b[id];
     let rid = (int)ast.expr_c[id];
     if ((int)ast.expr_kind[lid] != 1) { return; }
@@ -84,13 +108,9 @@ void sema_finish_unary_or_bin(struct Sema* s, int id, int k) {
         let op = (int)ast.expr_a[id];
         let bid = (int)ast.expr_b[id];
         let rty = (int)ast.expr_type[bid];
-        if (op == 1) {
-            if ((int)ast.expr_kind[bid] == 1) {
-                ast.expr_kind[id] = (u64)1;
-                ast.expr_a[id] = (u64)(0 - (int)ast.expr_a[bid]);
-                ast.expr_type[id] = (u64)ty_int();
-                return;
-            }
+        sema_fold_expr(ast, id);
+        if ((int)ast.expr_kind[id] == 1) {
+            return;
         }
         if (op == 3) {
             ast.expr_type[id] = (u64)ty_addr_of(rty);
@@ -127,7 +147,7 @@ void sema_finish_unary_or_bin(struct Sema* s, int id, int k) {
     if (op == 52) { ast.expr_type[id] = (u64)ty_bool(); return; }
     if (op == 53) { ast.expr_type[id] = (u64)ty_bool(); return; }
     ast.expr_type[id] = (u64)lty;
-    sema_try_fold_bin(ast, id, op);
+    sema_fold_expr(ast, id);
 }
 
 void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
@@ -182,13 +202,19 @@ void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
 void sema_finish_ident(struct Sema* s, int id) {
     let ast = s.ast;
     let tok = (int)ast.expr_tok[id];
-    let lid = sema_find_local(s, tok);
-    if (lid >= 0) {
-        ast.expr_a[id] = (u64)lid;
-        ast.expr_type[id] = ast.local_type[lid];
-        return;
+    if (s.cur_fn >= 0) {
+        let lid = sema_find_local(s, tok);
+        if (lid >= 0) {
+            ast.expr_a[id] = (u64)lid;
+            ast.expr_type[id] = ast.local_type[lid];
+            return;
+        }
     }
     let cid = sema_find_const(s, tok);
+    if (cid >= s.const_done) {
+        sema_error(s, tok, "forward reference to constant");
+        return;
+    }
     if (cid >= 0) {
         ast.expr_kind[id] = (u64)1;
         ast.expr_a[id] = ast.const_val[cid];
@@ -219,6 +245,7 @@ void sema_finish_ident(struct Sema* s, int id) {
 void sema_finish_expr(struct Sema* s, int id) {
     let ast = s.ast;
     let k = (int)ast.expr_kind[id];
+    if (k >= 13) { return; }
     if (k == 1) { ast.expr_type[id] = (u64)ty_int(); return; }
     if (k == 2) { ast.expr_type[id] = (u64)ty_char(); return; }
     if (k == 3) { ast.expr_type[id] = (u64)ty_addr_of(ty_char()); return; }
@@ -283,11 +310,39 @@ void sema_push_block(struct Sema* s, int first) {
     }
 }
 
+void sema_enter_breakable(struct Sema* s, int marker) {
+    sema_stk_push(s, marker, -1, s.scope_depth);
+    s.break_depth = s.break_depth + 1;
+    if (marker == 4) {
+        s.loop_depth = s.loop_depth + 1;
+    }
+}
+
+void sema_check_jump(struct Sema* s, int sid, int k) {
+    let tok = (int)s.ast.stmt_tok[sid];
+    if (k == 9 && s.break_depth == 0) {
+        sema_error(s, tok, "break outside a loop or switch");
+    }
+    if (k == 10 && s.loop_depth == 0) {
+        sema_error(s, tok, "continue outside a loop");
+    }
+}
+
+void sema_check_case_label(struct Sema* s, int ex) {
+    let ct = sema_check_expr(s, ex);
+    if (ct == 0) { return; }
+    let ek = (int)s.ast.expr_kind[ex];
+    if (ek != 1 && ek != 2 && ek != 4) {
+        sema_error(s, (int)s.ast.expr_tok[ex], "case label is not a constant expression");
+    }
+}
+
 void sema_check_for_switch(struct Sema* s, int sid, int k) {
     let ast = s.ast;
     if (k == 11) {
         let sc = s.scope_depth + 1;
         sema_stk_push(s, 2, -1, sc);
+        sema_enter_breakable(s, 4);
         if ((int)ast.stmt_c[sid] >= 0) { sema_stk_push(s, 1, (int)ast.stmt_c[sid], sc); }
         if ((int)ast.stmt_d[sid] >= 0) { sema_stk_push(s, 1, (int)ast.stmt_d[sid], sc); }
         if ((int)ast.stmt_b[sid] >= 0) { sema_stk_push(s, 3, (int)ast.stmt_b[sid], sc); }
@@ -297,14 +352,12 @@ void sema_check_for_switch(struct Sema* s, int sid, int k) {
     if (k == 12) {
         let st = sema_check_expr(s, (int)ast.stmt_a[sid]);
         if (st == 0) { return; }
+        sema_enter_breakable(s, 5);
         sema_push_block(s, (int)ast.stmt_b[sid]);
         return;
     }
-    if (k == 13) {
-        if ((int)ast.stmt_b[sid] == 0) {
-            let ct = sema_check_expr(s, (int)ast.stmt_a[sid]);
-            if (ct == 0) { return; }
-        }
+    if (k == 13 && (int)ast.stmt_b[sid] == 0) {
+        sema_check_case_label(s, (int)ast.stmt_a[sid]);
     }
 }
 
@@ -328,6 +381,7 @@ void sema_check_stmt_cf(struct Sema* s, int sid, int k) {
         if (ct == 0) {
             return;
         }
+        sema_enter_breakable(s, 4);
         sema_push_block(s, (int)ast.stmt_b[sid]);
         return;
     }
@@ -344,8 +398,62 @@ void sema_check_stmt_cf(struct Sema* s, int sid, int k) {
         if (et == 0) { return; }
         return;
     }
-    if (k >= 9) { return; }
+    if (k >= 9) {
+        sema_check_jump(s, sid, k);
+        return;
+    }
     sema_push_block(s, (int)ast.stmt_a[sid]);
+}
+
+void sema_target_push_children(struct Sema* s, int id) {
+    let ast = s.ast;
+    let k = (int)ast.expr_kind[id];
+    if (k == 6) { sema_wk_push(s, 1, (int)ast.expr_b[id]); }
+    if (k == 7) { sema_wk_push(s, 1, (int)ast.expr_b[id]); }
+    if (k == 8) {
+        sema_wk_push(s, 1, (int)ast.expr_b[id]);
+        sema_wk_push(s, 1, (int)ast.expr_c[id]);
+    }
+    if (k == 10) {
+        sema_wk_push(s, 1, (int)ast.expr_a[id]);
+        sema_wk_push(s, 1, (int)ast.expr_b[id]);
+    }
+    if (k == 11) { sema_wk_push(s, 1, (int)ast.expr_a[id]); }
+}
+
+void sema_check_compound_target(struct Sema* s, int lhs, int rhs) {
+    let ast = s.ast;
+    if ((int)ast.expr_kind[rhs] != 8) { return; }
+    if ((int)ast.expr_b[rhs] != lhs) { return; }
+    s.wk_len = 0;
+    sema_wk_push(s, 1, lhs);
+    let steps = 0;
+    while (steps < limit_eval_stack()) {
+        steps = steps + 1;
+        if (s.wk_len == 0) {
+            return;
+        }
+        s.wk_len = s.wk_len - 1;
+        let id = (int)s.wk_id[s.wk_len];
+        if ((int)ast.expr_kind[id] == 9) {
+            sema_error(s, (int)ast.expr_tok[id], "compound assignment target must not contain calls");
+            return;
+        }
+        sema_target_push_children(s, id);
+    }
+    fail_steps("sema compound target", limit_eval_stack());
+}
+
+bool sema_is_assignable(struct Sema* s, int id) {
+    let ast = s.ast;
+    let k = (int)ast.expr_kind[id];
+    if (k == 13) {
+        return (int)ast.global_count[(int)ast.expr_a[id]] == 1;
+    }
+    if (k == 6) {
+        return (int)ast.expr_a[id] == 4;
+    }
+    return k == 5 || k == 10 || k == 11;
 }
 
 void sema_check_one_stmt(struct Sema* s, int sid) {
@@ -366,11 +474,16 @@ void sema_check_one_stmt(struct Sema* s, int sid) {
         return;
     }
     if (k == 3) {
+        sema_check_compound_target(s, (int)ast.stmt_a[sid], (int)ast.stmt_b[sid]);
         let lt = sema_check_expr(s, (int)ast.stmt_a[sid]);
-        let rt = sema_check_expr(s, (int)ast.stmt_b[sid]);
         if (lt == 0) {
             return;
         }
+        if (!sema_is_assignable(s, (int)ast.stmt_a[sid])) {
+            sema_error(s, (int)ast.stmt_tok[sid], "assignment target is not assignable");
+            return;
+        }
+        let rt = sema_check_expr(s, (int)ast.stmt_b[sid]);
         if (rt == 0) {
             return;
         }
@@ -399,6 +512,13 @@ void sema_bind_params(struct Sema* s, int fid) {
 }
 
 void sema_step_stk(struct Sema* s, int kind, int sid, int sc) {
+    if (kind >= 4) {
+        s.break_depth = s.break_depth - 1;
+        if (kind == 4) {
+            s.loop_depth = s.loop_depth - 1;
+        }
+        return;
+    }
     if (kind == 2) {
         sema_pop_scope(s, sc);
         s.scope_depth = sc - 1;
@@ -423,6 +543,8 @@ void sema_check_fn(struct Sema* s, int fid) {
     s.cur_fn = fid;
     s.scope_depth = 0;
     s.frame_bytes = 0;
+    s.loop_depth = 0;
+    s.break_depth = 0;
     ast.fn_local_start[fid] = (u64)ast.local_len;
     sema_bind_params(s, fid);
     let first = (int)ast.fn_body_first[fid];
@@ -450,12 +572,53 @@ void sema_check_fn(struct Sema* s, int fid) {
     fail_steps("sema fn", limit_stmts());
 }
 
+int sema_const_value(struct Sema* s, int cid) {
+    let ast = s.ast;
+    let init = (int)ast.const_init[cid];
+    if (init < 0) {
+        return (int)ast.const_val[cid - 1] + 1;
+    }
+    let ty = sema_check_expr(s, init);
+    if (ty == 0 || (int)ast.expr_kind[init] != 1) {
+        sema_error(s, (int)ast.expr_tok[init], "constant initializer is not a constant expression");
+        return 0;
+    }
+    return (int)ast.expr_a[init];
+}
+
+void sema_resolve_consts(struct Sema* s) {
+    let ast = s.ast;
+    let steps = 0;
+    while (steps < limit_consts()) {
+        steps = steps + 1;
+        if (s.const_done >= ast.const_len) {
+            return;
+        }
+        let cid = s.const_done;
+        let ctok = (int)ast.const_tok[cid];
+        if (sema_find_const(s, ctok) != cid) {
+            sema_error(s, ctok, "duplicate constant");
+            return;
+        }
+        ast.const_val[cid] = (u64)sema_const_value(s, cid);
+        if (s.had_error != 0) {
+            return;
+        }
+        s.const_done = cid + 1;
+    }
+    fail_steps("sema consts", limit_consts());
+}
+
 void sema_check_all(struct Sema* s) {
     sema_layout_structs(s);
     if (s.had_error != 0) {
         return;
     }
     sema_layout_globals(s);
+    sema_resolve_consts(s);
+    if (s.had_error != 0) {
+        return;
+    }
     let ast = s.ast;
     let i = 0;
     let steps = 0;

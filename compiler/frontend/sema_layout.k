@@ -7,6 +7,9 @@ struct Sema {
     int cur_fn;
     int scope_depth;
     int frame_bytes;
+    int const_done;
+    int loop_depth;
+    int break_depth;
 
     u64* wk_kind;
     u64* wk_id;
@@ -28,6 +31,7 @@ void sema_init(struct Sema* s, struct Arena* arena, struct Ast* ast, struct Toke
     s.cur_fn = -1;
     s.scope_depth = 0;
     s.frame_bytes = 0;
+    s.const_done = 0;
 
     let ec = limit_eval_stack();
     s.wk_kind = arena_words(arena, ec);
@@ -178,10 +182,8 @@ int sema_find_const(struct Sema* s, int tok) {
         if (i >= ast.const_len) {
             return -1;
         }
-        let cf = (int)ast.const_file[i];
-        let cs = (int)ast.const_start[i];
-        let ce = (int)ast.const_end[i];
-        if (span_equal(s.files, f, st, en, cf, cs, ce)) {
+        let ct = (int)ast.const_tok[i];
+        if (span_equal(s.files, f, st, en, (int)s.tokens.file[ct], (int)s.tokens.start[ct], (int)s.tokens.end[ct])) {
             return i;
         }
         i = i + 1;

@@ -226,7 +226,7 @@ int keyword_kind(u8* source, int start, int count) {
     return keyword_type(source, start, count);
 }
 
-int punct_pair(int value, int next) {
+int punct_arith(int value, int next) {
     if (value == 43) {
         if (next == 61) { return 54; }
         return 22;
@@ -243,6 +243,18 @@ int punct_pair(int value, int next) {
         if (next == 61) { return 57; }
         return 25;
     }
+    if (value == 37) {
+        if (next == 61) { return 59; }
+        return 50;
+    }
+    if (value == 94) {
+        if (next == 61) { return 62; }
+        return 35;
+    }
+    return -1;
+}
+
+int punct_logic(int value, int next) {
     if (value == 61) {
         if (next == 61) { return 27; }
         return 26;
@@ -253,28 +265,45 @@ int punct_pair(int value, int next) {
     }
     if (value == 38) {
         if (next == 38) { return 52; }
+        if (next == 61) { return 60; }
         return 33;
     }
     if (value == 124) {
         if (next == 124) { return 53; }
+        if (next == 61) { return 61; }
         return 34;
-    }
-    if (value == 60) {
-        if (next == 61) { return 30; }
-        if (next == 60) { return 37; }
-        return 29;
-    }
-    if (value == 62) {
-        if (next == 61) { return 32; }
-        if (next == 62) { return 38; }
-        return 31;
     }
     return -1;
 }
 
+int punct_angle(int value, int next, int third) {
+    if (value == 60) {
+        if (next == 61) { return 30; }
+        if (next != 60) { return 29; }
+        if (third == 61) { return 63; }
+        return 37;
+    }
+    if (value == 62) {
+        if (next == 61) { return 32; }
+        if (next != 62) { return 31; }
+        if (third == 61) { return 64; }
+        return 38;
+    }
+    return -1;
+}
+
+int punct_pair(int value, int next, int third) {
+    let kind = punct_arith(value, next);
+    if (kind < 0) {
+        kind = punct_logic(value, next);
+    }
+    if (kind < 0) {
+        kind = punct_angle(value, next, third);
+    }
+    return kind;
+}
+
 int punct_single(int value) {
-    if (value == 37) { return 50; }
-    if (value == 94) { return 35; }
     if (value == 126) { return 36; }
     if (value == 59) { return 39; }
     if (value == 44) { return 40; }
@@ -298,8 +327,13 @@ int punct_width(int kind) {
     if (kind == 38) { return 2; }
     if (kind == 52) { return 2; }
     if (kind == 53) { return 2; }
+    if (kind == 63) { return 3; }
+    if (kind == 64) { return 3; }
     if (kind >= 54) {
         if (kind <= 57) { return 2; }
+    }
+    if (kind >= 59) {
+        if (kind <= 62) { return 2; }
     }
     return 1;
 }
@@ -308,7 +342,7 @@ int lex_punct(struct Tokens* tokens, u8* source, int len, int at, int file) {
     let value = (int)source[at];
     let kind = punct_single(value);
     if (kind < 0) {
-        kind = punct_pair(value, byte_at(source, len, at + 1));
+        kind = punct_pair(value, byte_at(source, len, at + 1), byte_at(source, len, at + 2));
     }
     if (kind < 0) {
         token_push(tokens, 49, at, at + 1, 8 * 256 + value, file);
