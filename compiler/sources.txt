@@ -29,7 +29,9 @@ compiler/backend/x64/x64_rt_linux.k
 compiler/backend/x64/x64_rt_win.k
 compiler/format/fmt_elf.k
 compiler/format/fmt_pe.k
+compiler/format/fmt_sha256.k
 compiler/backend/arm64/arm64_enc.k
+compiler/backend/arm64/arm64_regalloc.k
 compiler/backend/arm64/arm64_emit.k
 compiler/format/fmt_macho.k
 compiler/debug/debug_dump.k

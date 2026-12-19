@@ -13,12 +13,36 @@ struct Arm64 {
     int rodata_cap;
     u64* fn_pos;
     u64* blk_pos;
+    u64* blk_next;
     u64* fix_pos;
     u64* fix_kind;
     u64* fix_target;
     int fix_len;
+    u64* local_reg;
+    u64* local_slot;
+    u64* local_addr;
+    u64* local_uses;
+    u64* val_use;
+    u64* val_skip;
+    u64* val_slot;
+    u64* val_reg;
+    u64* reg_end;
+    u64* fn_reach;
+    u64* fn_q;
+    u64* sha_w;
+    u8* sha_pad;
+    u8* sha_dig;
+    int cur_frame;
+    int cur_saved;
+    int cur_is_leaf;
+    int cur_spill_base;
+    int has_print;
+    int has_reserve;
+    int has_write;
     int entry_off;
     int rt_print_off;
+    int rt_reserve_off;
+    int rt_write_off;
     int main_fn;
     int had_error;
 }
@@ -38,12 +62,36 @@ void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Tokens
     a.rodata_len = 0;
     a.fn_pos = arena_words(arena, limit_functions());
     a.blk_pos = arena_words(arena, limit_ir_blocks());
+    a.blk_next = arena_words(arena, limit_ir_blocks());
     a.fix_pos = arena_words(arena, limit_fixups());
     a.fix_kind = arena_words(arena, limit_fixups());
     a.fix_target = arena_words(arena, limit_fixups());
     a.fix_len = 0;
+    a.local_reg = arena_words(arena, limit_locals());
+    a.local_slot = arena_words(arena, limit_locals());
+    a.local_addr = arena_words(arena, limit_locals());
+    a.local_uses = arena_words(arena, limit_locals());
+    a.val_use = arena_words(arena, limit_ir_insts());
+    a.val_skip = arena_words(arena, limit_ir_insts());
+    a.val_slot = arena_words(arena, limit_ir_insts());
+    a.val_reg = arena_words(arena, limit_ir_insts());
+    a.reg_end = arena_words(arena, 8);
+    a.fn_reach = arena_words(arena, limit_functions());
+    a.fn_q = arena_words(arena, limit_functions());
+    a.sha_w = arena_words(arena, 80);
+    a.sha_pad = arena_bytes(arena, 64);
+    a.sha_dig = arena_bytes(arena, 32);
+    a.cur_frame = 0;
+    a.cur_saved = 0;
+    a.cur_is_leaf = 0;
+    a.cur_spill_base = 0;
+    a.has_print = 0;
+    a.has_reserve = 0;
+    a.has_write = 0;
     a.entry_off = 0;
     a.rt_print_off = 0;
+    a.rt_reserve_off = 0;
+    a.rt_write_off = 0;
     a.main_fn = -1;
     a.had_error = 0;
 }
@@ -79,12 +127,21 @@ void a64_movz(struct Arm64* a, int rd, int imm16, int hw) {
     a64_u32(a, op);
 }
 
+void a64_movn(struct Arm64* a, int rd, int imm16, int hw) {
+    let op = (u32)0x92800000 | ((u32)(hw & 3) << (u32)21) | ((u32)(imm16 & 65535) << (u32)5) | (u32)(rd & 31);
+    a64_u32(a, op);
+}
+
 void a64_movk(struct Arm64* a, int rd, int imm16, int hw) {
     let op = (u32)0xF2800000 | ((u32)(hw & 3) << (u32)21) | ((u32)(imm16 & 65535) << (u32)5) | (u32)(rd & 31);
     a64_u32(a, op);
 }
 
 void a64_mov_imm(struct Arm64* a, int rd, int val) {
+    if (val < 0 && val >= -65536) {
+        a64_movn(a, rd, (~val) & 65535, 0);
+        return;
+    }
     let u = (u64)val;
     a64_movz(a, rd, (int)(u & (u64)65535), 0);
     let h1 = (int)((u >> (u64)16) & (u64)65535);
@@ -96,6 +153,7 @@ void a64_mov_imm(struct Arm64* a, int rd, int val) {
 }
 
 void a64_mov_rr(struct Arm64* a, int rd, int rm) {
+    if (rd == rm) { return; }
     let op = (u32)0xAA0003E0 | ((u32)(rm & 31) << (u32)16) | (u32)(rd & 31);
     a64_u32(a, op);
 }
@@ -105,9 +163,77 @@ void a64_alu_rr(struct Arm64* a, u32 base_op, int rd, int rn, int rm) {
     a64_u32(a, op);
 }
 
+void a64_msub(struct Arm64* a, int rd, int rn, int rm, int ra) {
+    let op = (u32)0x9B008000 | ((u32)(rm & 31) << (u32)16) | ((u32)(ra & 31) << (u32)10) | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31);
+    a64_u32(a, op);
+}
+
+void a64_cmp_rr(struct Arm64* a, int rn, int rm) {
+    let op = (u32)0xEB00001F | ((u32)(rm & 31) << (u32)16) | ((u32)(rn & 31) << (u32)5);
+    a64_u32(a, op);
+}
+
+void a64_cmp_imm(struct Arm64* a, int rn, int imm12) {
+    let op = (u32)0xF100001F | ((u32)(imm12 & 4095) << (u32)10) | ((u32)(rn & 31) << (u32)5);
+    a64_u32(a, op);
+}
+
 void a64_add_imm(struct Arm64* a, int rd, int rn, int imm12) {
     let op = (u32)0x91000000 | ((u32)(imm12 & 4095) << (u32)10) | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31);
     a64_u32(a, op);
+}
+
+void a64_add_lsl(struct Arm64* a, int rd, int rn, int rm, int shift) {
+    let op = (u32)0x8B000000 | ((u32)(rm & 31) << (u32)16) | ((u32)(shift & 63) << (u32)10) | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31);
+    a64_u32(a, op);
+}
+
+void a64_ldr_idx(struct Arm64* a, int rt, int rn, int rm, int sz, int scaled) {
+    let base = (u32)0xF8606800;
+    if (sz == 1) { base = (u32)0x38606800; }
+    if (sz == 2) { base = (u32)0x78606800; }
+    if (sz == 4) { base = (u32)0xB8606800; }
+    if (scaled != 0 && sz > 1) { base = base | (u32)0x00001000; }
+    a64_u32(a, base | ((u32)(rm & 31) << (u32)16) | ((u32)(rn & 31) << (u32)5) | (u32)(rt & 31));
+}
+
+void a64_str_idx(struct Arm64* a, int rt, int rn, int rm, int sz, int scaled) {
+    let base = (u32)0xF8206800;
+    if (sz == 1) { base = (u32)0x38206800; }
+    if (sz == 2) { base = (u32)0x78206800; }
+    if (sz == 4) { base = (u32)0xB8206800; }
+    if (scaled != 0 && sz > 1) { base = base | (u32)0x00001000; }
+    a64_u32(a, base | ((u32)(rm & 31) << (u32)16) | ((u32)(rn & 31) << (u32)5) | (u32)(rt & 31));
+}
+
+void a64_lsl_imm(struct Arm64* a, int rd, int rn, int k) {
+    if (k == 0) { a64_mov_rr(a, rd, rn); return; }
+    let immr = (64 - k) & 63;
+    let imms = (63 - k) & 63;
+    let op = (u32)0xD3400000 | ((u32)immr << (u32)16) | ((u32)imms << (u32)10) | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31);
+    a64_u32(a, op);
+}
+
+void a64_lsr_imm(struct Arm64* a, int rd, int rn, int k) {
+    if (k == 0) { a64_mov_rr(a, rd, rn); return; }
+    let op = (u32)0xD340FC00 | ((u32)(k & 63) << (u32)16) | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31);
+    a64_u32(a, op);
+}
+
+void a64_asr_imm(struct Arm64* a, int rd, int rn, int k) {
+    if (k == 0) { a64_mov_rr(a, rd, rn); return; }
+    let op = (u32)0x9340FC00 | ((u32)(k & 63) << (u32)16) | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31);
+    a64_u32(a, op);
+}
+
+bool a64_and_mask_imm(struct Arm64* a, int rd, int rn, int mask) {
+    let base = (u32)0;
+    if (mask == 15) { base = (u32)0x92400C00; }
+    if (mask == 255) { base = (u32)0x92401C00; }
+    if (mask == 65535) { base = (u32)0x92403C00; }
+    if ((int)base == 0) { return false; }
+    a64_u32(a, base | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31));
+    return true;
 }
 
 void a64_sub_imm(struct Arm64* a, int rd, int rn, int imm12) {
@@ -127,16 +253,21 @@ void a64_str_sp(struct Arm64* a, int rt, int off) {
     a64_u32(a, op);
 }
 
-void a64_prologue(struct Arm64* a, int frame) {
-    a64_u32(a, (u32)0xA9BF7BFD);
-    a64_u32(a, (u32)0x910003FD);
-    if (frame > 0) { a64_sub_imm(a, 31, 31, frame); }
+void a64_stp_sp(struct Arm64* a, int rt1, int rt2, int off) {
+    let imm7 = (off / 8) & 127;
+    let op = (u32)0xA90003E0 | ((u32)imm7 << (u32)15) | ((u32)(rt2 & 31) << (u32)10) | (u32)(rt1 & 31);
+    a64_u32(a, op);
 }
 
-void a64_epilogue(struct Arm64* a) {
-    a64_u32(a, (u32)0x910003BF);
-    a64_u32(a, (u32)0xA8C17BFD);
-    a64_u32(a, (u32)0xD65F03C0);
+void a64_ldp_sp(struct Arm64* a, int rt1, int rt2, int off) {
+    let imm7 = (off / 8) & 127;
+    let op = (u32)0xA94003E0 | ((u32)imm7 << (u32)15) | ((u32)(rt2 & 31) << (u32)10) | (u32)(rt1 & 31);
+    a64_u32(a, op);
+}
+
+void a64_b_cond(struct Arm64* a, int cond, int tgt_blk) {
+    a64_add_fix(a, a.code_len, 6, tgt_blk);
+    a64_u32(a, (u32)0x54000000 | (u32)(cond & 15));
 }
 
 void a64_svc(struct Arm64* a, int imm16) {
