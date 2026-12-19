@@ -123,7 +123,7 @@ void ir_opt_dce_fn(struct Ir* ir, int start, int count) {
                 ir_mark_used(ir, (int)ir.inst_a[id]);
                 ir_mark_used(ir, (int)ir.inst_b[id]);
             }
-            if (op == IR_STORE_LOCAL) {
+            if (op == IR_STORE_LOCAL || op == IR_ARG) {
                 ir_mark_used(ir, (int)ir.inst_b[id]);
             }
         } else {

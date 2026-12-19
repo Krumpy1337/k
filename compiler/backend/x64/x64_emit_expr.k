@@ -226,6 +226,9 @@ int x_pow2_shift(int v) {
 
 bool x_rhs_imm(struct X64* x, int id) {
     let ast = x.ast;
+    if (ty_is_float((int)ast.expr_type[(int)ast.expr_b[id]])) {
+        return false;
+    }
     let rhs = (int)ast.expr_c[id];
     if ((int)ast.expr_kind[rhs] != 1) {
         return false;
@@ -317,24 +320,65 @@ void x_apply_binop(struct X64* x, int op, bool is_signed, int src) {
     }
 }
 
+void x_emit_f64_binop(struct X64* x, int op, int src) {
+    x_mov_rr(x, 1, src);
+    x_u8(x, 102); x_u8(x, 72); x_u8(x, 15); x_u8(x, 110); x_u8(x, 192);
+    x_u8(x, 102); x_u8(x, 72); x_u8(x, 15); x_u8(x, 110); x_u8(x, 201);
+    if (op >= 27 && op <= 32) {
+        x_u8(x, 102); x_u8(x, 15); x_u8(x, 46); x_u8(x, 193);
+        x_setcc_op(x, op, false);
+        return;
+    }
+    x_u8(x, 242); x_u8(x, 15);
+    if (op == 22) { x_u8(x, 88); }
+    if (op == 23) { x_u8(x, 92); }
+    if (op == 24) { x_u8(x, 89); }
+    if (op == 25) { x_u8(x, 94); }
+    x_u8(x, 193);
+    x_u8(x, 102); x_u8(x, 72); x_u8(x, 15); x_u8(x, 126); x_u8(x, 192);
+}
+
+void x_emit_cast_ty(struct X64* x, int from_ty, int to_ty) {
+    let ff = ty_is_float(from_ty);
+    let tf = ty_is_float(to_ty);
+    if (tf && ff == false) {
+        x_u8(x, 242); x_u8(x, 72); x_u8(x, 15); x_u8(x, 42); x_u8(x, 192);
+        x_u8(x, 102); x_u8(x, 72); x_u8(x, 15); x_u8(x, 126); x_u8(x, 192);
+        return;
+    }
+    if (ff && tf == false) {
+        x_u8(x, 102); x_u8(x, 72); x_u8(x, 15); x_u8(x, 110); x_u8(x, 192);
+        x_u8(x, 242); x_u8(x, 72); x_u8(x, 15); x_u8(x, 44); x_u8(x, 192);
+        return;
+    }
+    x_emit_cast(x, to_ty);
+}
+
 void x_emit_binop(struct X64* x, int id) {
-    if (x_rhs_imm(x, id)) {
+    let ast = x.ast;
+    let lty = (int)ast.expr_type[(int)ast.expr_b[id]];
+    if (ty_is_float(lty) == false && x_rhs_imm(x, id)) {
         x_emit_binop_imm(x, id);
         return;
     }
-    let ast = x.ast;
-    let lty = (int)ast.expr_type[(int)ast.expr_b[id]];
     let sc = x_reg_scratch(x.target);
     x_pop_r(x, sc);
     x_pop_r(x, 0);
     x.stack_depth = x.stack_depth - 2;
-    x_apply_binop(x, (int)ast.expr_a[id], ty_is_signed(lty), sc);
+    if (ty_is_float(lty)) {
+        x_emit_f64_binop(x, (int)ast.expr_a[id], sc);
+    } else {
+        x_apply_binop(x, (int)ast.expr_a[id], ty_is_signed(lty), sc);
+    }
     x_push_r(x, 0);
     x.stack_depth = x.stack_depth + 1;
 }
 
 bool x_rhs_local(struct X64* x, int rhs) {
     if ((int)x.ast.expr_kind[rhs] != 5) {
+        return false;
+    }
+    if (ty_is_float((int)x.ast.expr_type[rhs])) {
         return false;
     }
     if (x.inl_fid >= 0) {
@@ -820,7 +864,7 @@ void x_finish_compound(struct X64* x, int id, int k, int flag) {
     }
     if (k == 7) {
         x_pop_r(x, 0);
-        x_emit_cast(x, (int)ast.expr_a[id]);
+        x_emit_cast_ty(x, (int)ast.expr_type[(int)ast.expr_b[id]], (int)ast.expr_a[id]);
         x_push_r(x, 0);
         return;
     }

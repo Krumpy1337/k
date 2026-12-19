@@ -9,6 +9,7 @@ int ty_i32() { return 7; }
 int ty_i64() { return 8; }
 int ty_bool() { return 9; }
 int ty_void() { return 10; }
+int ty_f64() { return 11; }
 int ty_struct_base() { return 16; }
 
 int ty_make(int base, int ptr_depth) {
@@ -56,11 +57,21 @@ bool ty_is_signed(int ty) {
     return b == 8;
 }
 
+bool ty_is_float(int ty) {
+    if (ty_is_ptr(ty)) {
+        return false;
+    }
+    return ty_base(ty) == 11;
+}
+
 bool ty_is_numeric(int ty) {
     if (ty_is_ptr(ty)) {
         return false;
     }
     let b = ty_base(ty);
+    if (b == 11) {
+        return true;
+    }
     if (b < 1) {
         return false;
     }

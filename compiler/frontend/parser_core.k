@@ -164,6 +164,10 @@ int p_parse_base_type(struct Parser* p) {
             p.pos = p.pos + 1;
             return ty_void();
         }
+        if (p_tok_is(p, p.pos, "f64")) {
+            p.pos = p.pos + 1;
+            return ty_f64();
+        }
     }
     if (k == 13) {
         p.pos = p.pos + 1;

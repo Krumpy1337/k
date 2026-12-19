@@ -58,7 +58,8 @@ void macho_emit_text_seg(struct Out* out, int code_off, int code_sz, int seg_sz)
 
 void fmt_emit_macho64_arm64(struct Arm64* a, struct Out* out) {
     let code_off = 4096;
-    let seg_sz = align_up(code_off + a.code_len, 16384);
+    let total_code = a.code_len + a.rodata_len;
+    let seg_sz = align_up(code_off + total_code, 16384);
     let ncmds = 3;
     let sizeofcmds = 72 + 152 + 24;
     out_u32(out, (int)(u32)0xFEEDFACF);
@@ -70,20 +71,21 @@ void fmt_emit_macho64_arm64(struct Arm64* a, struct Out* out) {
     out_u32(out, 1);
     out_u32(out, 0);
     macho_emit_pagezero(out);
-    macho_emit_text_seg(out, code_off, a.code_len, seg_sz);
+    macho_emit_text_seg(out, code_off, total_code, seg_sz);
     out_u32(out, (int)(u32)0x80000028);
     out_u32(out, 24);
     out_u64(out, code_off + a.entry_off);
     out_u64(out, 0);
     out_zeros(out, code_off - out.len);
     out_copy_bytes(out, a.code, a.code_len);
+    out_copy_bytes(out, a.rodata, a.rodata_len);
     out_zeros(out, seg_sz - out.len);
 }
 
 void fmt_emit_elf64_arm64(struct Arm64* a, struct Out* out) {
     let base = 4194304;
     let code_off = 4096;
-    let file_sz = code_off + a.code_len;
+    let file_sz = code_off + a.code_len + a.rodata_len;
     out_byte(out, 127); out_byte(out, 69); out_byte(out, 76); out_byte(out, 70);
     out_byte(out, 2); out_byte(out, 1); out_byte(out, 1); out_byte(out, 0);
     out_zeros(out, 8);
@@ -110,4 +112,5 @@ void fmt_emit_elf64_arm64(struct Arm64* a, struct Out* out) {
     out_u64(out, 4096);
     out_zeros(out, code_off - out.len);
     out_copy_bytes(out, a.code, a.code_len);
+    out_copy_bytes(out, a.rodata, a.rodata_len);
 }

@@ -86,6 +86,22 @@ int ir_finish_unary_bin(struct Ir* ir, int id, int k, int ty) {
     return ir_emit(ir, irop, ty, lv, rv, 0);
 }
 
+void ir_emit_call_args(struct Ir* ir, int first_arg) {
+    let cur = first_arg;
+    let idx = 0;
+    let steps = 0;
+    while (steps < limit_args()) {
+        steps += 1;
+        if (cur < 0) { return; }
+        let av = (int)ir.expr_val[(int)ir.ast.arg_expr[cur]];
+        let a = ir_emit(ir, IR_ARG, 0, idx, av, 0);
+        assert(a >= 0);
+        idx += 1;
+        cur = (int)ir.ast.arg_next[cur];
+    }
+    fail_steps("ir emit call args", limit_args());
+}
+
 void ir_finish_expr(struct Ir* ir, int id) {
     let ast = ir.ast;
     let k = (int)ast.expr_kind[id];
@@ -94,11 +110,15 @@ void ir_finish_expr(struct Ir* ir, int id) {
         ir.expr_val[id] = (u64)ir_emit(ir, IR_CONST, ty, (int)ast.expr_a[id], 0, 0);
         return;
     }
+    if (k == 3) {
+        ir.expr_val[id] = (u64)ir_emit(ir, IR_STR, ty, (int)ast.expr_tok[id], 0, 0);
+        return;
+    }
     if (k == 5) {
         ir.expr_val[id] = (u64)ir_emit(ir, IR_LOAD_LOCAL, ty, (int)ast.expr_a[id], 0, 0);
         return;
     }
-    if (k == 13 || k == 3) {
+    if (k == 13) {
         ir.expr_val[id] = (u64)ir_emit(ir, IR_ADDR_GLOBAL, ty, (int)ast.expr_a[id], 0, 0);
         return;
     }
@@ -107,6 +127,7 @@ void ir_finish_expr(struct Ir* ir, int id) {
         return;
     }
     if (k == 9) {
+        ir_emit_call_args(ir, (int)ast.expr_a[id]);
         ir.expr_val[id] = (u64)ir_emit(ir, IR_CALL, ty, (int)ast.expr_c[id], 0, 0);
         return;
     }

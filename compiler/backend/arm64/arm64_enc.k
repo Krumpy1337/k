@@ -1,12 +1,16 @@
 struct Arm64 {
     struct Ir* ir;
     struct Ast* ast;
+    struct Tokens* tokens;
     struct Files* files;
     struct Out* err;
     int target;
     u8* code;
     int code_len;
     int code_cap;
+    u8* rodata;
+    int rodata_len;
+    int rodata_cap;
     u64* fn_pos;
     u64* blk_pos;
     u64* fix_pos;
@@ -14,19 +18,24 @@ struct Arm64 {
     u64* fix_target;
     int fix_len;
     int entry_off;
+    int rt_print_off;
     int main_fn;
     int had_error;
 }
 
-void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Out* err, int target) {
+void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Tokens* tokens, struct Out* err, int target) {
     a.ir = ir;
     a.ast = ir.ast;
+    a.tokens = tokens;
     a.files = ir.files;
     a.err = err;
     a.target = target;
     a.code_cap = limit_code_bytes();
     a.code = arena_bytes(arena, a.code_cap);
     a.code_len = 0;
+    a.rodata_cap = limit_rodata_bytes();
+    a.rodata = arena_bytes(arena, a.rodata_cap);
+    a.rodata_len = 0;
     a.fn_pos = arena_words(arena, limit_functions());
     a.blk_pos = arena_words(arena, limit_ir_blocks());
     a.fix_pos = arena_words(arena, limit_fixups());
@@ -34,6 +43,7 @@ void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Out* e
     a.fix_target = arena_words(arena, limit_fixups());
     a.fix_len = 0;
     a.entry_off = 0;
+    a.rt_print_off = 0;
     a.main_fn = -1;
     a.had_error = 0;
 }
@@ -132,4 +142,50 @@ void a64_epilogue(struct Arm64* a) {
 void a64_svc(struct Arm64* a, int imm16) {
     let op = (u32)0xD4000001 | ((u32)(imm16 & 65535) << (u32)5);
     a64_u32(a, op);
+}
+
+void a64_ldr_reg(struct Arm64* a, int rt, int rn, int sz) {
+    let base = (u32)0xF9400000;
+    if (sz == 1) { base = (u32)0x39400000; }
+    if (sz == 2) { base = (u32)0x79400000; }
+    if (sz == 4) { base = (u32)0xB9400000; }
+    a64_u32(a, base | ((u32)(rn & 31) << (u32)5) | (u32)(rt & 31));
+}
+
+void a64_str_reg(struct Arm64* a, int rt, int rn, int sz) {
+    let base = (u32)0xF9000000;
+    if (sz == 1) { base = (u32)0x39000000; }
+    if (sz == 2) { base = (u32)0x79000000; }
+    if (sz == 4) { base = (u32)0xB9000000; }
+    a64_u32(a, base | ((u32)(rn & 31) << (u32)5) | (u32)(rt & 31));
+}
+
+int a64_intern_str(struct Arm64* a, int tok) {
+    let off = a.rodata_len;
+    let f = (int)a.tokens.file[tok];
+    let st = (int)a.tokens.start[tok] + 1;
+    let en = (int)a.tokens.end[tok] - 1;
+    let src = file_source(a.files, f);
+    let p = st;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if (p >= en) {
+            a.rodata[a.rodata_len] = (u8)0;
+            a.rodata_len += 1;
+            return off;
+        }
+        let ch = (int)src[p];
+        if (ch == 92 && p + 1 < en) {
+            ch = escape_value((int)src[p + 1], 34);
+            p += 2;
+        } else {
+            p += 1;
+        }
+        if (a.rodata_len + 2 >= a.rodata_cap) { fail_capacity("arm64 rodata", a.rodata_cap); }
+        a.rodata[a.rodata_len] = (u8)ch;
+        a.rodata_len += 1;
+    }
+    fail_steps("a64 intern str", limit_message_bytes());
+    return off;
 }

@@ -57,9 +57,11 @@ void x_emit_cond_jz(struct X64* x, int cond_id, int lbl) {
         let op = (int)ast.expr_a[cond_id];
         if (op >= 27 && op <= 32) {
             let bl = (int)ast.expr_b[cond_id];
-            x_emit_cmp_operands(x, bl, (int)ast.expr_c[cond_id]);
-            x_jcc_label(x, x_inv_jcc(op, ty_is_signed((int)ast.expr_type[bl])), lbl);
-            return;
+            if (ty_is_float((int)ast.expr_type[bl]) == false) {
+                x_emit_cmp_operands(x, bl, (int)ast.expr_c[cond_id]);
+                x_jcc_label(x, x_inv_jcc(op, ty_is_signed((int)ast.expr_type[bl])), lbl);
+                return;
+            }
         }
     }
     x_emit_expr(x, cond_id, 0);

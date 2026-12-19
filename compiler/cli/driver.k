@@ -41,13 +41,13 @@ int driver_lex_all(struct Tokens* tokens, struct Files* files, struct Out* err) 
     return 1;
 }
 
-int driver_emit_arm64(struct Arena* arena, struct Ast* ast, struct Files* files, struct Out* out, struct Out* err, int target) {
+int driver_emit_arm64(struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* out, struct Out* err, int target) {
     struct Ir ir;
     ir_init(&ir, arena, ast, files);
     ir_lower_all(&ir);
     ir_opt_all(&ir);
     struct Arm64 a;
-    a64_init(&a, arena, &ir, err, target);
+    a64_init(&a, arena, &ir, tokens, err, target);
     a64_emit_all(&a);
     if (a.main_fn < 0) {
         out_text(err, "error: missing `main` function for arm64 build\n");
@@ -63,7 +63,7 @@ int driver_emit_arm64(struct Arena* arena, struct Ast* ast, struct Files* files,
 
 int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* out, struct Out* err, int target, int trace) {
     if (target == 4 || target == 5) {
-        return driver_emit_arm64(arena, ast, files, out, err, target);
+        return driver_emit_arm64(arena, ast, tokens, files, out, err, target);
     }
     struct X64 x;
     x64_init(&x, arena, ast, tokens, files, err, target);

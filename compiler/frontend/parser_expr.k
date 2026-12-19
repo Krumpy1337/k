@@ -116,6 +116,7 @@ bool p_is_cast_at(struct Parser* p, int at) {
     if (k == 0) {
         if (at < p.end) {
             if (p_tok_is(p, at, "void")) { return true; }
+            if (p_tok_is(p, at, "f64")) { return true; }
             return p_tok_is(p, at, "volatile");
         }
     }

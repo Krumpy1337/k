@@ -25,7 +25,9 @@ enum IrOp {
     IR_BR = 23,
     IR_RET = 24,
     IR_ADDR_GLOBAL = 25,
-    IR_ADDR_LOCAL = 26
+    IR_ADDR_LOCAL = 26,
+    IR_ARG = 27,
+    IR_STR = 28
 }
 
 struct Ir {
@@ -160,6 +162,8 @@ char* ir_op_name(int op) {
     if (op == IR_RET) { return "ret"; }
     if (op == IR_ADDR_GLOBAL) { return "addr.g"; }
     if (op == IR_ADDR_LOCAL) { return "addr.l"; }
+    if (op == IR_ARG) { return "arg"; }
+    if (op == IR_STR) { return "str"; }
     return "nop";
 }
 
