@@ -97,7 +97,7 @@ int p_parse_params(struct Parser* p) {
     return count;
 }
 
-void p_parse_fn_decl(struct Parser* p, int is_extern, int is_interrupt) {
+void p_parse_fn_decl(struct Parser* p, int is_extern, int is_interrupt, int is_pure) {
     let ret = p_parse_type(p);
     if (p.had_error != 0) {
         return;
@@ -129,6 +129,7 @@ void p_parse_fn_decl(struct Parser* p, int is_extern, int is_interrupt) {
     ast.fn_param_len[fid] = (u64)pcount;
     ast.fn_is_extern[fid] = (u64)is_extern;
     ast.fn_is_interrupt[fid] = (u64)is_interrupt;
+    ast.fn_is_pure[fid] = (u64)is_pure;
     ast.fn_body_first[fid] = (u64)0 - (u64)1;
     ast.fn_local_start[fid] = (u64)0;
     ast.fn_local_len[fid] = (u64)0;
@@ -305,7 +306,7 @@ void p_parse_top_decl(struct Parser* p) {
     }
     if (k == 14) {
         p.pos = p.pos + 1;
-        p_parse_fn_decl(p, 1, 0);
+        p_parse_fn_decl(p, 1, 0, 0);
         return;
     }
     if (k == 0) {
@@ -323,11 +324,16 @@ void p_parse_top_decl(struct Parser* p) {
         }
         if (p_tok_is(p, p.pos, "interrupt")) {
             p.pos = p.pos + 1;
-            p_parse_fn_decl(p, 0, 1);
+            p_parse_fn_decl(p, 0, 1, 0);
+            return;
+        }
+        if (p_tok_is(p, p.pos, "pure")) {
+            p.pos = p.pos + 1;
+            p_parse_fn_decl(p, 0, 0, 1);
             return;
         }
     }
-    p_parse_fn_decl(p, 0, 0);
+    p_parse_fn_decl(p, 0, 0, 0);
 }
 
 void p_parse_all(struct Parser* p) {

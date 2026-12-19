@@ -150,12 +150,30 @@ void sema_finish_unary_or_bin(struct Sema* s, int id, int k) {
     sema_fold_expr(ast, id);
 }
 
+bool sema_in_pure_fn(struct Sema* s) {
+    if (s.cur_fn < 0) { return false; }
+    return (int)s.ast.fn_is_pure[s.cur_fn] != 0;
+}
+
+void sema_check_pure_assign(struct Sema* s, int lhs, int tok) {
+    if (sema_in_pure_fn(s) == false) { return; }
+    let ast = s.ast;
+    let k = (int)ast.expr_kind[lhs];
+    if (k == 5) { return; }
+    if (k == 11 && (int)ast.expr_c[lhs] == 0) { return; }
+    sema_error(s, tok, "pure function cannot mutate global or pointed-to memory");
+}
+
 void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
     let ast = s.ast;
     let tok = (int)ast.expr_tok[id];
     if (k == 9) {
         let bid = sema_find_builtin(s, tok);
         if (bid < 0) {
+            if (sema_in_pure_fn(s) && bid != -28) {
+                sema_error(s, tok, "pure function cannot call impure intrinsic");
+                return;
+            }
             ast.expr_c[id] = (u64)bid;
             ast.expr_type[id] = (u64)sema_builtin_ret(bid);
             return;
@@ -163,6 +181,10 @@ void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
         let fid = sema_find_fn(s, tok);
         if (fid < 0) {
             sema_error(s, tok, "call to unknown function");
+            return;
+        }
+        if (sema_in_pure_fn(s) && (int)ast.fn_is_pure[fid] == 0) {
+            sema_error(s, tok, "pure function cannot call non-pure function");
             return;
         }
         ast.expr_c[id] = (u64)fid;
@@ -487,6 +509,7 @@ void sema_check_one_stmt(struct Sema* s, int sid) {
             sema_error(s, (int)ast.stmt_tok[sid], "assignment target is not assignable");
             return;
         }
+        sema_check_pure_assign(s, (int)ast.stmt_a[sid], (int)ast.stmt_tok[sid]);
         let rt = sema_check_expr(s, (int)ast.stmt_b[sid]);
         if (rt == 0) {
             return;

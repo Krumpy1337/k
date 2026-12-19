@@ -26,6 +26,7 @@ struct Ast {
     u64* fn_param_len;
     u64* fn_is_extern;
     u64* fn_is_interrupt;
+    u64* fn_is_pure;
     u64* fn_body_first;
     u64* fn_local_start;
     u64* fn_local_len;
@@ -120,6 +121,7 @@ void ast_init_fns(struct Ast* ast, struct Arena* arena) {
     ast.fn_param_len = arena_words(arena, fnc);
     ast.fn_is_extern = arena_words(arena, fnc);
     ast.fn_is_interrupt = arena_words(arena, fnc);
+    ast.fn_is_pure = arena_words(arena, fnc);
     ast.fn_body_first = arena_words(arena, fnc);
     ast.fn_local_start = arena_words(arena, fnc);
     ast.fn_local_len = arena_words(arena, fnc);

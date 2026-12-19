@@ -89,6 +89,14 @@ int driver_dispatch(struct Arena* arena, struct Ast* ast, struct Tokens* tokens,
     if (emit_asm == 6) {
         return dbg_dump_asm(out, arena, ast, tokens, files, err, target);
     }
+    if (emit_asm == 8) {
+        struct Ir ir;
+        ir_init(&ir, arena, ast, files);
+        ir_lower_all(&ir);
+        ir_opt_all(&ir);
+        ir_dump_all(out, &ir);
+        return 0;
+    }
     if (emit_asm == 2) {
         return driver_emit_native(arena, ast, tokens, files, out, err, target, 0);
     }

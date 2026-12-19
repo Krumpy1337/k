@@ -399,6 +399,9 @@ int command_debug(struct Arena* arena, struct Files* files, struct Out* out, str
     if (arg_is(files, 2, "asm")) {
         return command_debug_dump(arena, files, out, err, argc, 3, 6);
     }
+    if (arg_is(files, 2, "ir")) {
+        return command_debug_dump(arena, files, out, err, argc, 3, 8);
+    }
     if (arg_is(files, 2, "trace")) {
         return command_compile_from(arena, files, out, err, argc, 3, 7);
     }
@@ -406,7 +409,7 @@ int command_debug(struct Arena* arena, struct Files* files, struct Out* out, str
 }
 
 int fail_usage() {
-    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k lint <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target] | k debug [tokens|ast|asm|trace] <srcs...> [-o <out>] [target]\n");
+    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k lint <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target] | k debug [tokens|ast|ir|asm|trace] <srcs...> [-o <out>] [target]\n");
     return 2;
 }
 

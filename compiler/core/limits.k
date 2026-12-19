@@ -113,3 +113,11 @@ int limit_fixups() {
 int limit_call_edges() {
     return 65536;
 }
+
+int limit_ir_insts() {
+    return 262144;
+}
+
+int limit_ir_blocks() {
+    return 32768;
+}

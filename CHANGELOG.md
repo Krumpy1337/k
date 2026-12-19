@@ -4,6 +4,9 @@ All notable changes to K will be recorded here. The project is pre-1.0, so synta
 
 ## Unreleased
 
+- **Functional SSA IR middle-end (`compiler/ir/`):** Added a fixed-arena, target-independent SSA IR (`ir_core.k`, `ir_lower.k`, `ir_opt.k`) with `k debug ir <srcs...>`, block-local store-to-load forwarding, algebraic simplification, constant folding, common subexpression elimination (CSE), and dead-instruction elimination (DCE).
+- **Opt-in `pure` functions:** Added `pure` function qualifier enforced in `sema_check.k` (rejects global/pointer mutation and impure calls/intrinsics while allowing `assert`).
+- **x86-64 optimizer pass:** Added unused-function dead-code elimination (`x64_opt.k`), register-direct binary ops, x86 SIB indexed loads/stores, fused `cmp + jcc` branches, loop-weighted/sub-64-bit/leaf register allocation, and small leaf-function inlining (~3.4x faster loop throughput, ~1.8x faster than MSVC `/Od`).
 - **Compound assignment operators:** Added `%=`, `&=`, `|=`, `^=`, `<<=`, and `>>=` alongside `+=`, `-=`, `*=`, and `/=` across locals, globals, struct fields, pointer dereferences (`*p`), and indexed elements (`p[i]`). Fixed double resolution on global/array targets and added a semantic check rejecting function calls inside compound assignment targets (`compound assignment target must not contain calls`).
 - **Constants and enums with constant-expression initializers:** Added compile-time constant expression evaluation in `const` and named/anonymous `enum` declarations (supporting explicit, negative, and hex values, implicit auto-increment, and references to earlier constants while rejecting forward references and non-constant initializers).
 - **Constant folding:** Extended compile-time folding in semantic analysis to integer-literal expressions using `/`, `%`, `<<`, `>>`, `~`, and the other arithmetic/bitwise operators, guarding division/modulo by `0`, `(INT_MIN, -1)`, and shifts outside `0`–`63`.
