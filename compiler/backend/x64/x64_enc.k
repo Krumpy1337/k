@@ -216,31 +216,78 @@ void x_lea_rip(struct X64* x, int reg, int kind, int target) {
 }
 
 void x_mov_rbp_load(struct X64* x, int sz, bool is_signed, int disp) {
+    x_mov_rbp_load_r(x, 0, sz, is_signed, disp);
+}
+
+void x_load_op(struct X64* x, int reg, int sz, bool is_signed) {
+    if (sz == 1 || sz == 2) {
+        x_rex_opt(x, reg, 0);
+        x_u8(x, 15);
+        if (sz == 1) { x_u8(x, 182); } else { x_u8(x, 183); }
+        return;
+    }
+    if (sz == 4 && !is_signed) {
+        x_rex_opt(x, reg, 0);
+        x_u8(x, 139);
+        return;
+    }
+    x_rex(x, 1, reg, 0);
+    if (sz == 4) { x_u8(x, 99); } else { x_u8(x, 139); }
+}
+
+void x_mov_rbp_load_r(struct X64* x, int reg, int sz, bool is_signed, int disp) {
+    x_load_op(x, reg, sz, is_signed);
+    x_rbp_modrm(x, reg, disp);
+}
+
+void x_load_rsp_slot(struct X64* x, int reg, int disp, int sz, bool is_signed) {
+    x_load_op(x, reg, sz, is_signed);
+    if (disp == 0) {
+        x_u8(x, 4 + (reg & 7) * 8);
+        x_u8(x, 36);
+        return;
+    }
+    if (disp < 128) {
+        x_u8(x, 68 + (reg & 7) * 8);
+        x_u8(x, 36);
+        x_u8(x, disp);
+        return;
+    }
+    x_u8(x, 132 + (reg & 7) * 8);
+    x_u8(x, 36);
+    x_u32(x, disp);
+}
+
+void x_alu_r_rbp(struct X64* x, int opcode, int reg, int disp) {
+    x_rex(x, 1, reg, 0);
+    x_u8(x, opcode);
+    x_rbp_modrm(x, reg, disp);
+}
+
+void x_norm_rax(struct X64* x, int sz, bool is_signed) {
     if (sz == 1) {
         x_u8(x, 15);
         x_u8(x, 182);
-        x_rbp_modrm(x, 0, disp);
+        x_u8(x, 192);
         return;
     }
     if (sz == 2) {
         x_u8(x, 15);
         x_u8(x, 183);
-        x_rbp_modrm(x, 0, disp);
+        x_u8(x, 192);
         return;
     }
-    if (sz == 4) {
-        if (is_signed) {
-            x_u8(x, 72);
-            x_u8(x, 99);
-        } else {
-            x_u8(x, 139);
-        }
-        x_rbp_modrm(x, 0, disp);
+    if (sz != 4) {
         return;
     }
-    x_u8(x, 72);
-    x_u8(x, 139);
-    x_rbp_modrm(x, 0, disp);
+    if (is_signed) {
+        x_u8(x, 72);
+        x_u8(x, 99);
+        x_u8(x, 192);
+        return;
+    }
+    x_u8(x, 137);
+    x_u8(x, 192);
 }
 
 void x_mov_rbp_store(struct X64* x, int sz, int disp) {
@@ -319,6 +366,60 @@ void x_mov_mem_store(struct X64* x, int sz, int base) {
     x_rex(x, 1, 0, base);
     x_u8(x, 137);
     x_u8(x, base & 7);
+}
+
+int x_scale_bits(int esz) {
+    if (esz == 1) { return 0; }
+    if (esz == 2) { return 1; }
+    if (esz == 4) { return 2; }
+    assert(esz == 8);
+    return 3;
+}
+
+void x_sib_rex(struct X64* x, int w, int reg, int base, int idx) {
+    assert(idx != 4);
+    let rex = 0;
+    if (w != 0) { rex = rex + 8; }
+    if (reg >= 8) { rex = rex + 4; }
+    if (idx >= 8) { rex = rex + 2; }
+    if (base >= 8) { rex = rex + 1; }
+    if (rex != 0) { x_u8(x, 64 + rex); }
+}
+
+void x_sib_modrm(struct X64* x, int reg, int base, int idx, int esz) {
+    let sib = x_scale_bits(esz) * 64 + (idx & 7) * 8 + (base & 7);
+    if ((base & 7) == 5) {
+        x_u8(x, 68 + (reg & 7) * 8);
+        x_u8(x, sib);
+        x_u8(x, 0);
+        return;
+    }
+    x_u8(x, 4 + (reg & 7) * 8);
+    x_u8(x, sib);
+}
+
+void x_mov_sib_load(struct X64* x, int esz, bool is_signed, int base, int idx) {
+    if (esz == 1 || esz == 2) {
+        x_sib_rex(x, 0, 0, base, idx);
+        x_u8(x, 15);
+        if (esz == 1) { x_u8(x, 182); } else { x_u8(x, 183); }
+    } else if (esz == 4 && !is_signed) {
+        x_sib_rex(x, 0, 0, base, idx);
+        x_u8(x, 139);
+    } else {
+        x_sib_rex(x, 1, 0, base, idx);
+        if (esz == 4) { x_u8(x, 99); } else { x_u8(x, 139); }
+    }
+    x_sib_modrm(x, 0, base, idx, esz);
+}
+
+void x_mov_sib_store(struct X64* x, int esz, int base, int idx) {
+    if (esz == 2) { x_u8(x, 102); }
+    let w = 0;
+    if (esz == 8) { w = 1; }
+    x_sib_rex(x, w, 0, base, idx);
+    if (esz == 1) { x_u8(x, 136); } else { x_u8(x, 137); }
+    x_sib_modrm(x, 0, base, idx, esz);
 }
 
 void x_load_rsp(struct X64* x, int reg, int disp) {

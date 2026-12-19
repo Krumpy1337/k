@@ -36,6 +36,13 @@ void x_emit_cmp_operands(struct X64* x, int bl, int br) {
         x_alu_ri(x, 7, 0, (int)ast.expr_a[br]);
         return;
     }
+    if (x_rhs_local(x, br)) {
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+        let src = x_local_src(x, (int)ast.expr_a[br], 27);
+        if (src >= 0) { x_alu_rr(x, 57, 0, src); }
+        return;
+    }
     let sc = x_reg_scratch(x.target);
     x_emit_expr(x, br, 0);
     x_pop_r(x, sc);
@@ -88,13 +95,15 @@ bool x_try_local_inc(struct X64* x, int lhs, int rhs) {
 }
 
 void x_store_local(struct X64* x, int lid) {
+    let ty = (int)x.ast.local_type[lid];
+    let sz = ast_type_size(x.ast, ty);
     let lreg = (int)x.local_reg[lid];
     if (lreg != 0) {
+        x_norm_rax(x, sz, ty_is_signed(ty));
         x_mov_rr(x, lreg, 0);
         return;
     }
-    let ty = (int)x.ast.local_type[lid];
-    x_mov_rbp_store(x, ast_type_size(x.ast, ty), 0 - (int)x.ast.local_offset[lid]);
+    x_mov_rbp_store(x, sz, 0 - (int)x.ast.local_offset[lid]);
 }
 
 void x_emit_assign(struct X64* x, int lhs, int rhs) {
@@ -108,6 +117,15 @@ void x_emit_assign(struct X64* x, int lhs, int rhs) {
         x_pop_r(x, 0);
         x.stack_depth = x.stack_depth - 1;
         x_store_local(x, (int)ast.expr_a[lhs]);
+        return;
+    }
+    if (lk == 10 && x_sib_ok(x, lhs)) {
+        x_emit_expr(x, rhs, 0);
+        x_pop_r(x, 0);
+        x.stack_depth = x.stack_depth - 1;
+        let base = (int)x.local_reg[(int)ast.expr_a[(int)ast.expr_a[lhs]]];
+        let idx = (int)x.local_reg[(int)ast.expr_a[(int)ast.expr_b[lhs]]];
+        x_mov_sib_store(x, ast_type_size(ast, (int)ast.expr_type[lhs]), base, idx);
         return;
     }
     let sc = x_reg_scratch(x.target);
@@ -338,11 +356,13 @@ void x_spill_params(struct X64* x, int fid) {
         let lid = (int)ast.param_local[pid];
         let lreg = (int)x.local_reg[lid];
         if (i < regc) {
-            if (lreg != 0) {
+            let ty = (int)ast.local_type[lid];
+            let sz = ast_type_size(ast, ty);
+            if (lreg != 0 && sz == 8) {
                 x_mov_rr(x, lreg, x_reg_arg(x.target, i));
             } else {
                 x_mov_rr(x, 0, x_reg_arg(x.target, i));
-                x_mov_rbp_store(x, ast_type_size(ast, (int)ast.local_type[lid]), 0 - (int)ast.local_offset[lid]);
+                x_store_local(x, lid);
             }
         } else {
             let soff = 16 + shadow + (i - regc) * 8;

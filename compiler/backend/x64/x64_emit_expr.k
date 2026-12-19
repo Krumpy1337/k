@@ -194,8 +194,8 @@ void x_setcc_op(struct X64* x, int op, bool is_signed) {
     if (is_signed) { x_setcc_al(x, 157); } else { x_setcc_al(x, 147); }
 }
 
-void x_emit_shift(struct X64* x, int op, bool is_signed) {
-    x_mov_rr(x, 1, x_reg_scratch(x.target));
+void x_emit_shift(struct X64* x, int op, bool is_signed, int src) {
+    x_mov_rr(x, 1, src);
     x_u8(x, 72);
     x_u8(x, 211);
     if (op == 37) {
@@ -301,31 +301,103 @@ void x_emit_binop_imm(struct X64* x, int id) {
     x_push_r(x, 0);
 }
 
+void x_apply_binop(struct X64* x, int op, bool is_signed, int src) {
+    if (op == 22) { x_alu_rr(x, 1, 0, src); }
+    if (op == 23) { x_alu_rr(x, 41, 0, src); }
+    if (op == 24) { x_imul_rr(x, 0, src); }
+    if (op == 25) { x_div_r(x, src, is_signed); }
+    if (op == 50) { x_div_r(x, src, is_signed); x_mov_rr(x, 0, 2); }
+    if (op == 33) { x_alu_rr(x, 33, 0, src); }
+    if (op == 34) { x_alu_rr(x, 9, 0, src); }
+    if (op == 35) { x_alu_rr(x, 49, 0, src); }
+    if (op == 37 || op == 38) { x_emit_shift(x, op, is_signed, src); }
+    if (op >= 27 && op <= 32) {
+        x_alu_rr(x, 57, 0, src);
+        x_setcc_op(x, op, is_signed);
+    }
+}
+
 void x_emit_binop(struct X64* x, int id) {
     if (x_rhs_imm(x, id)) {
         x_emit_binop_imm(x, id);
         return;
     }
     let ast = x.ast;
-    let op = (int)ast.expr_a[id];
     let lty = (int)ast.expr_type[(int)ast.expr_b[id]];
     let sc = x_reg_scratch(x.target);
     x_pop_r(x, sc);
     x_pop_r(x, 0);
     x.stack_depth = x.stack_depth - 2;
-    if (op == 22) { x_alu_rr(x, 1, 0, sc); }
-    if (op == 23) { x_alu_rr(x, 41, 0, sc); }
-    if (op == 24) { x_imul_rr(x, 0, sc); }
-    if (op == 25) { x_div_r(x, sc, ty_is_signed(lty)); }
-    if (op == 50) { x_div_r(x, sc, ty_is_signed(lty)); x_mov_rr(x, 0, 2); }
-    if (op == 33) { x_alu_rr(x, 33, 0, sc); }
-    if (op == 34) { x_alu_rr(x, 9, 0, sc); }
-    if (op == 35) { x_alu_rr(x, 49, 0, sc); }
-    if (op == 37) { x_emit_shift(x, op, ty_is_signed(lty)); }
-    if (op == 38) { x_emit_shift(x, op, ty_is_signed(lty)); }
-    if (op >= 27 && op <= 32) {
-        x_alu_rr(x, 57, 0, sc);
-        x_setcc_op(x, op, ty_is_signed(lty));
+    x_apply_binop(x, (int)ast.expr_a[id], ty_is_signed(lty), sc);
+    x_push_r(x, 0);
+    x.stack_depth = x.stack_depth + 1;
+}
+
+bool x_rhs_local(struct X64* x, int rhs) {
+    if ((int)x.ast.expr_kind[rhs] != 5) {
+        return false;
+    }
+    if (x.inl_fid >= 0) {
+        return true;
+    }
+    return x_local_plain_scalar(x, (int)x.ast.expr_a[rhs]);
+}
+
+int x_rm_opcode(int op) {
+    if (op == 22) { return 3; }
+    if (op == 23) { return 43; }
+    if (op == 33) { return 35; }
+    if (op == 34) { return 11; }
+    if (op == 35) { return 51; }
+    if (op >= 27 && op <= 32) { return 59; }
+    return -1;
+}
+
+void x_inl_load_param(struct X64* x, int reg, int lid) {
+    let ast = x.ast;
+    let f = x.inl_fid;
+    let p = x_inl_param_index(x, f, lid);
+    assert(p >= 0);
+    let argc = (int)ast.fn_param_len[f];
+    let disp = 8 * ((x.stack_depth - x.inl_base_depth) + (argc - 1 - p));
+    assert(disp >= 0);
+    let ty = (int)ast.param_type[(int)ast.fn_param_start[f] + p];
+    x_load_rsp_slot(x, reg, disp, ast_type_size(ast, ty), ty_is_signed(ty));
+}
+
+int x_local_src(struct X64* x, int lid, int op) {
+    if (x.inl_fid >= 0) {
+        x_inl_load_param(x, x_reg_scratch(x.target), lid);
+        return x_reg_scratch(x.target);
+    }
+    let lreg = (int)x.local_reg[lid];
+    if (lreg != 0) {
+        return lreg;
+    }
+    let ty = (int)x.ast.local_type[lid];
+    let sz = ast_type_size(x.ast, ty);
+    let disp = 0 - (int)x.ast.local_offset[lid];
+    let rm = x_rm_opcode(op);
+    if (sz == 8 && rm >= 0) {
+        x_alu_r_rbp(x, rm, 0, disp);
+        return -1;
+    }
+    let sc = x_reg_scratch(x.target);
+    x_mov_rbp_load_r(x, sc, sz, ty_is_signed(ty), disp);
+    return sc;
+}
+
+void x_emit_binop_local(struct X64* x, int id) {
+    let ast = x.ast;
+    let op = (int)ast.expr_a[id];
+    let is_signed = ty_is_signed((int)ast.expr_type[(int)ast.expr_b[id]]);
+    x_pop_r(x, 0);
+    x.stack_depth = x.stack_depth - 1;
+    let src = x_local_src(x, (int)ast.expr_a[(int)ast.expr_c[id]], op);
+    if (src >= 0) {
+        x_apply_binop(x, op, is_signed, src);
+    } else if (op >= 27 && op <= 32) {
+        x_setcc_op(x, op, is_signed);
     }
     x_push_r(x, 0);
     x.stack_depth = x.stack_depth + 1;
@@ -403,10 +475,43 @@ void x_emit_print_str(struct X64* x, int id) {
     x.stack_depth = x.stack_depth + 1;
 }
 
+void x_visit_inline(struct X64* x, int id) {
+    let ast = x.ast;
+    let fid = (int)ast.expr_c[id];
+    x_ek_push(x, 8, id, 0);
+    x_ek_push(x, 1, (int)ast.stmt_a[(int)ast.fn_body_first[fid]], 0);
+    x_ek_push(x, 7, id, 0);
+    x_push_args_rev(x, (int)ast.expr_a[id]);
+}
+
+void x_inl_begin(struct X64* x, int id) {
+    assert(x.inl_fid == -1);
+    x.inl_fid = (int)x.ast.expr_c[id];
+    assert((int)x.ast.expr_b[id] == (int)x.ast.fn_param_len[x.inl_fid]);
+    x.inl_base_depth = x.stack_depth;
+}
+
+void x_inl_end(struct X64* x, int id) {
+    let argc = (int)x.ast.expr_b[id];
+    assert(x.inl_fid == (int)x.ast.expr_c[id]);
+    assert(x.stack_depth == x.inl_base_depth + 1);
+    x_pop_r(x, 0);
+    if (argc != 0) {
+        x_add_ri32(x, 4, 8 * argc);
+    }
+    x_push_r(x, 0);
+    x.stack_depth = x.stack_depth - argc;
+    x.inl_fid = -1;
+}
+
 void x_visit_call(struct X64* x, int id) {
     let ast = x.ast;
     let bid = (int)ast.expr_c[id];
     let argc = (int)ast.expr_b[id];
+    if (x_call_is_inlined(x, id)) {
+        x_visit_inline(x, id);
+        return;
+    }
     if (bid == -10) {
         x_emit_print_str(x, id);
         return;
@@ -437,6 +542,60 @@ void x_visit_call(struct X64* x, int id) {
     x_push_args_rev(x, (int)ast.expr_a[id]);
 }
 
+bool x_sib_ok(struct X64* x, int id) {
+    let ast = x.ast;
+    if (x.inl_fid >= 0) { return false; }
+    let b = (int)ast.expr_a[id];
+    let i = (int)ast.expr_b[id];
+    if ((int)ast.expr_kind[b] != 5 || (int)ast.expr_kind[i] != 5) { return false; }
+    if ((int)x.local_reg[(int)ast.expr_a[b]] == 0) { return false; }
+    if ((int)x.local_reg[(int)ast.expr_a[i]] == 0) { return false; }
+    let esz = ast_type_size(ast, (int)ast.expr_type[id]);
+    return esz == 1 || esz == 2 || esz == 4 || esz == 8;
+}
+
+void x_emit_sib_load(struct X64* x, int id) {
+    let ast = x.ast;
+    let ty = (int)ast.expr_type[id];
+    let base = (int)x.local_reg[(int)ast.expr_a[(int)ast.expr_a[id]]];
+    let idx = (int)x.local_reg[(int)ast.expr_a[(int)ast.expr_b[id]]];
+    x_mov_sib_load(x, ast_type_size(ast, ty), ty_is_signed(ty), base, idx);
+    x_push_r(x, 0);
+    x.stack_depth = x.stack_depth + 1;
+}
+
+void x_visit_binop(struct X64* x, int id, int want_addr) {
+    let ast = x.ast;
+    let op = (int)ast.expr_a[id];
+    if (op == 52) {
+        let l_end = x_fresh_label(x);
+        x_ek_push(x, 4, l_end, 0);
+        x_ek_push(x, 1, (int)ast.expr_c[id], 0);
+        x_ek_push(x, 3, op, l_end);
+        x_ek_push(x, 1, (int)ast.expr_b[id], 0);
+        return;
+    }
+    if (op == 53) {
+        let l_end = x_fresh_label(x);
+        x_ek_push(x, 4, l_end, 0);
+        x_ek_push(x, 1, (int)ast.expr_c[id], 0);
+        x_ek_push(x, 3, op, l_end);
+        x_ek_push(x, 1, (int)ast.expr_b[id], 0);
+        return;
+    }
+    if (!x_rhs_imm(x, id) && x_rhs_local(x, (int)ast.expr_c[id])) {
+        x_ek_push(x, 5, id, 0);
+        x_ek_push(x, 1, (int)ast.expr_b[id], 0);
+        return;
+    }
+    x_ek_push(x, 2, id, want_addr);
+    if (!x_rhs_imm(x, id)) {
+        x_ek_push(x, 1, (int)ast.expr_c[id], 0);
+    }
+    x_ek_push(x, 1, (int)ast.expr_b[id], 0);
+    return;
+}
+
 void x_visit_expr(struct X64* x, int id, int want_addr) {
     let ast = x.ast;
     let k = (int)ast.expr_kind[id];
@@ -445,28 +604,11 @@ void x_visit_expr(struct X64* x, int id, int want_addr) {
         return;
     }
     if (k == 8) {
-        let op = (int)ast.expr_a[id];
-        if (op == 52) {
-            let l_end = x_fresh_label(x);
-            x_ek_push(x, 4, l_end, 0);
-            x_ek_push(x, 1, (int)ast.expr_c[id], 0);
-            x_ek_push(x, 3, op, l_end);
-            x_ek_push(x, 1, (int)ast.expr_b[id], 0);
-            return;
-        }
-        if (op == 53) {
-            let l_end = x_fresh_label(x);
-            x_ek_push(x, 4, l_end, 0);
-            x_ek_push(x, 1, (int)ast.expr_c[id], 0);
-            x_ek_push(x, 3, op, l_end);
-            x_ek_push(x, 1, (int)ast.expr_b[id], 0);
-            return;
-        }
-        x_ek_push(x, 2, id, want_addr);
-        if (!x_rhs_imm(x, id)) {
-            x_ek_push(x, 1, (int)ast.expr_c[id], 0);
-        }
-        x_ek_push(x, 1, (int)ast.expr_b[id], 0);
+        x_visit_binop(x, id, want_addr);
+        return;
+    }
+    if (k == 10 && want_addr == 0 && x_sib_ok(x, id)) {
+        x_ek_push(x, 6, id, 0);
         return;
     }
     x_ek_push(x, 2, id, want_addr);
@@ -537,6 +679,13 @@ void x_finish_leaf(struct X64* x, int id, int k, int want_addr) {
         return;
     }
     let lid = (int)ast.expr_a[id];
+    if (x.inl_fid >= 0) {
+        assert(want_addr == 0);
+        x_inl_load_param(x, 0, lid);
+        x_push_r(x, 0);
+        x.stack_depth = x.stack_depth + 1;
+        return;
+    }
     let lreg = (int)x.local_reg[lid];
     if (lreg != 0 && want_addr == 0) {
         x_mov_rr(x, 0, lreg);
@@ -734,16 +883,22 @@ void x_step_expr(struct X64* x, int kind, int id, int flag) {
     if (kind == 1) { x_visit_expr(x, id, flag); return; }
     if (kind == 3) { x_emit_sc_mid(x, id, flag); return; }
     if (kind == 4) { x_emit_sc_end(x, id); return; }
+    if (kind == 5) { x_emit_binop_local(x, id); return; }
+    if (kind == 6) { x_emit_sib_load(x, id); return; }
+    if (kind == 7) { x_inl_begin(x, id); return; }
+    if (kind == 8) { x_inl_end(x, id); return; }
     x_finish_node(x, id, flag);
 }
 
 void x_emit_expr(struct X64* x, int root, int want_addr) {
+    assert(x.inl_fid == -1);
     x.ek_len = 0;
     x_ek_push(x, 1, root, want_addr);
     let steps = 0;
     while (steps < limit_eval_stack()) {
         steps = steps + 1;
         if (x.ek_len == 0) {
+            assert(x.inl_fid == -1);
             return;
         }
         x.ek_len = x.ek_len - 1;

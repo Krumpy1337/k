@@ -15,6 +15,10 @@ struct X64 {
     int loop_cond_lbl;
     int loop_end_lbl;
     int used_callee_mask;
+    int inline_marked;
+    int ra_nonleaf;
+    int inl_fid;
+    int inl_base_depth;
 
     u8* code;
     int code_len;
@@ -105,6 +109,10 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.loop_cond_lbl = -1;
     x.loop_end_lbl = -1;
     x.used_callee_mask = 0;
+    x.inline_marked = 0;
+    x.ra_nonleaf = 0;
+    x.inl_fid = -1;
+    x.inl_base_depth = 0;
 
     x64_init_tables(x, arena);
 
