@@ -15,7 +15,7 @@ complain() {
 
 check_fixture() {
     local file=$1 line key value
-    local exits=0 errors=0 stdouts=0 targets=0 xfails=0
+    local exits=0 errors=0 fnmaps=0 stdouts=0 targets=0 xfails=0
     while IFS= read -r line; do
         key=${line%%:*}
         value=${line#*:}
@@ -48,11 +48,25 @@ check_fixture() {
                 xfails=$((xfails + 1))
                 [ -n "$value" ] || complain "$file" "xfail needs a reason"
                 ;;
+            skip-asm)
+                [ -n "$value" ] || complain "$file" "skip-asm needs a reason"
+                ;;
+            expect-no-fn)
+                fnmaps=$((fnmaps + 1))
+                [[ "$value" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] ||
+                    complain "$file" "expect-no-fn needs one function name, got '$value'"
+                ;;
+            expect-fn-max-bytes)
+                fnmaps=$((fnmaps + 1))
+                [[ "$value" =~ ^[A-Za-z_][A-Za-z0-9_]*\ [0-9]+$ ]] ||
+                    complain "$file" "expect-fn-max-bytes needs '<name> <bytes>', got '$value'"
+                ;;
             *) complain "$file" "unknown header key '$key'" ;;
         esac
     done < <(header_lines "$file")
 
-    [ $((exits + errors)) -gt 0 ] || complain "$file" "no expectation (need expect-exit or expect-error)"
+    [ $((exits + errors + fnmaps)) -gt 0 ] ||
+        complain "$file" "no expectation (need expect-exit, expect-error, expect-no-fn or expect-fn-max-bytes)"
     [ "$exits" -le 1 ] || complain "$file" "expect-exit appears more than once"
     [ "$errors" -le 1 ] || complain "$file" "expect-error appears more than once"
     [ "$targets" -le 1 ] || complain "$file" "targets appears more than once"

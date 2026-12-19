@@ -68,6 +68,50 @@ check_error() {
     fi
 }
 
+fn_sizes() {
+    awk '
+        /^\.text bytes:/ { text = $3 }
+        /^functions:/ { on = 1; next }
+        /^---/ { on = 0 }
+        on && /^  \+/ { n++; off[n] = substr($1, 2) + 0; name[n] = $2 }
+        END {
+            for (i = 1; i <= n; i++) {
+                end = (i < n) ? off[i + 1] : text
+                if (end <= off[i]) { print "!nonincreasing " name[i]; continue }
+                print name[i], end - off[i]
+            }
+        }' "$1"
+}
+
+check_fn_map() {
+    local name=$1 f=$2 tgt=$3 map sizes fn want got
+    has_key "$f" expect-no-fn || has_key "$f" expect-fn-max-bytes || return 0
+    map=$SCRATCH/$(basename "$f" .k).$tgt.map
+    if ! "$K" debug asm "$f" "$tgt" >"$map" 2>&1; then
+        note_fail "$name" "debug asm failed: $(head -n 1 "$map")"
+        return
+    fi
+    sizes=$(fn_sizes "$map")
+    if grep -q '^!nonincreasing ' <<<"$sizes"; then
+        note_fail "$name" "function map offsets not increasing at $(grep -m1 '^!' <<<"$sizes" | cut -d' ' -f2)"
+    fi
+    while IFS= read -r fn; do
+        [ -n "$fn" ] || continue
+        if grep -q "^$fn " <<<"$sizes"; then
+            note_fail "$name" "function '$fn' emitted, want expect-no-fn"
+        fi
+    done < <(header_values "$f" expect-no-fn)
+    while read -r fn want; do
+        [ -n "$fn" ] || continue
+        got=$(awk -v n="$fn" '$1 == n { print $2 }' <<<"$sizes")
+        if [ -z "$got" ]; then
+            note_fail "$name" "function '$fn' not emitted, want at most $want bytes"
+        elif [ "$got" -gt "$want" ]; then
+            note_fail "$name" "function '$fn' is $got bytes, want at most $want"
+        fi
+    done < <(header_values "$f" expect-fn-max-bytes)
+}
+
 run_target() {
     local f=$1 key=$2 tgt out rc
     tgt=$(triple "$key")
@@ -78,10 +122,12 @@ run_target() {
         check_error "$f [$key direct]" "$out.direct.err" "$f" "$rc"
     elif [ "$rc" -ne 0 ]; then
         note_fail "$f [$key direct]" "build failed: $(head -n 1 "$out.direct.err")"
-    elif [ "$key" = linux ]; then
-        check_run "$f [$key direct]" "$out.direct" "$f"
+    else
+        [ "$key" != linux ] || check_run "$f [$key direct]" "$out.direct" "$f"
+        check_fn_map "$f [$key fnmap]" "$f" "$tgt"
     fi
 
+    has_key "$f" skip-asm && return
     rc=0; compile_k "$K" "$f" "$out.s" "$out.asm.err" "$tgt" || rc=$?
     if has_key "$f" expect-error; then
         check_error "$f [$key asm]" "$out.asm.err" "$f" "$rc"

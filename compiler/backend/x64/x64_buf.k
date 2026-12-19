@@ -45,6 +45,16 @@ struct X64 {
 
     u64* local_reg;
     u64* local_uses;
+
+    u64* fn_inline;
+    u64* fn_reach;
+    u64* fn_emitted;
+    u64* opt_tok_owner;
+    u64* opt_edge_start;
+    u64* opt_edge_fill;
+    u64* opt_edge_to;
+    u64* opt_work;
+    int opt_work_len;
 }
 
 void x64_init_tables(struct X64* x, struct Arena* arena) {
@@ -65,6 +75,17 @@ void x64_init_tables(struct X64* x, struct Arena* arena) {
     x.fix_kind = arena_words(arena, fc);
     x.fix_target = arena_words(arena, fc);
     x.fix_len = 0;
+
+    let fnc = limit_functions();
+    x.fn_inline = arena_words(arena, fnc);
+    x.fn_reach = arena_words(arena, fnc);
+    x.fn_emitted = arena_words(arena, fnc);
+    x.opt_tok_owner = arena_words(arena, limit_tokens());
+    x.opt_edge_start = arena_words(arena, fnc + 1);
+    x.opt_edge_fill = arena_words(arena, fnc);
+    x.opt_edge_to = arena_words(arena, limit_exprs());
+    x.opt_work = arena_words(arena, fnc);
+    x.opt_work_len = 0;
 }
 
 void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* err, int target) {
@@ -288,6 +309,8 @@ void x_patch_all(struct X64* x, int text_rva, int rodata_rva, int data_rva, int 
             x_patch_u32(x, off, (text_rva + (int)x.label_pos[tgt]) - pc);
         }
         if (kind == 2) {
+            assert(tgt >= 0 && tgt < x.ast.fn_len);
+            assert((int)x.fn_emitted[tgt] != 0);
             x_patch_u32(x, off, (text_rva + (int)x.fn_pos[tgt]) - pc);
         }
         if (kind == 3) {

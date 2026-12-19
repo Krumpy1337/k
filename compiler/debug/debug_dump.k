@@ -153,7 +153,7 @@ void dbg_dump_fn_map(struct Out* out, struct X64* x) {
         if (i >= ast.fn_len) {
             return;
         }
-        if ((int)ast.fn_is_extern[i] == 0) {
+        if ((int)x.fn_emitted[i] != 0) {
             let ff = (int)ast.fn_file[i];
             let fs = (int)ast.fn_start[i];
             let fe = (int)ast.fn_end[i];

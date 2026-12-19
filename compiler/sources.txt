@@ -18,6 +18,7 @@ compiler/backend/asm/codegen_stmt.k
 compiler/backend/x64/x64_buf.k
 compiler/backend/x64/x64_enc.k
 compiler/backend/x64/x64_regalloc.k
+compiler/backend/x64/x64_opt.k
 compiler/backend/x64/x64_emit_expr.k
 compiler/backend/x64/x64_emit_stmt.k
 compiler/backend/x64/x64_kernel.k

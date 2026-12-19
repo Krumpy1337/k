@@ -438,13 +438,9 @@ void x_emit_fn(struct X64* x, int fid) {
     let ff = (int)ast.fn_file[fid];
     let fs = (int)ast.fn_start[fid];
     let fe = (int)ast.fn_end[fid];
-    if (span_is_text(x.files, ff, fs, fe, "main")) {
+    let rank = x_fn_entry_rank(x, fid);
+    if (rank == 2 || (rank == 1 && x.main_fn < 0)) {
         x.main_fn = fid;
-    }
-    if (span_is_text(x.files, ff, fs, fe, "kmain")) {
-        if (x.main_fn < 0) {
-            x.main_fn = fid;
-        }
     }
     x.fn_pos[fid] = (u64)x.code_len;
     x.last_push_rax = -1;
@@ -476,6 +472,8 @@ void x_emit_fn(struct X64* x, int fid) {
 
 void x_emit_all_fns(struct X64* x) {
     let ast = x.ast;
+    x_opt_mark_inline(x);
+    x_opt_reach(x);
     let i = 0;
     let steps = 0;
     while (steps < limit_functions()) {
@@ -483,8 +481,9 @@ void x_emit_all_fns(struct X64* x) {
         if (i >= ast.fn_len) {
             return;
         }
-        if ((int)ast.fn_is_extern[i] == 0) {
+        if ((int)ast.fn_is_extern[i] == 0 && (int)x.fn_reach[i] != 0) {
             x_emit_fn(x, i);
+            x.fn_emitted[i] = (u64)1;
         }
         i = i + 1;
     }

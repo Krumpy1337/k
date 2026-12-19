@@ -234,6 +234,10 @@ void sema_finish_ident(struct Sema* s, int id) {
     }
     let fid = sema_find_fn(s, tok);
     if (fid >= 0) {
+        if ((int)ast.fn_is_extern[fid] != 0) {
+            sema_error(s, tok, "cannot take the address of extern function");
+            return;
+        }
         ast.expr_kind[id] = (u64)14;
         ast.expr_a[id] = (u64)fid;
         ast.expr_type[id] = (u64)ty_u64();
