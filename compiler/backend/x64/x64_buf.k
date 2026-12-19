@@ -1,4 +1,5 @@
 struct X64 {
+    struct Ir* ir;
     struct Ast* ast;
     struct Tokens* tokens;
     struct Files* files;
@@ -19,6 +20,8 @@ struct X64 {
     int ra_nonleaf;
     int inl_fid;
     int inl_base_depth;
+    int cur_frame;
+    int cur_out_bytes;
 
     u8* code;
     int code_len;
@@ -48,7 +51,15 @@ struct X64 {
     int sk_len;
 
     u64* local_reg;
+    u64* local_slot;
+    u64* local_addr;
     u64* local_uses;
+    u64* val_use;
+    u64* val_skip;
+    u64* val_slot;
+    u64* blk_next;
+    u64* blk_slot;
+    u64* arg_vals;
 
     u64* fn_inline;
     u64* fn_reach;
@@ -114,10 +125,20 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.inl_fid = -1;
     x.inl_base_depth = 0;
 
+    x.cur_frame = 0;
+    x.cur_out_bytes = 0;
     x64_init_tables(x, arena);
 
     x.local_reg = arena_words(arena, limit_locals());
+    x.local_slot = arena_words(arena, limit_locals());
+    x.local_addr = arena_words(arena, limit_locals());
     x.local_uses = arena_words(arena, limit_locals());
+    x.val_use = arena_words(arena, limit_ir_insts());
+    x.val_skip = arena_words(arena, limit_ir_insts());
+    x.val_slot = arena_words(arena, limit_ir_insts());
+    x.blk_next = arena_words(arena, limit_ir_blocks());
+    x.blk_slot = arena_words(arena, limit_ir_blocks());
+    x.arg_vals = arena_words(arena, 8);
 
     let ec = limit_eval_stack();
     x.ek_kind = arena_words(arena, ec);

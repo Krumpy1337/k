@@ -2,7 +2,7 @@
 
 K is a standalone, self-hosted systems programming language built alongside [KrumpyOS](https://github.com/Krumpy1337/KrumpyOS).
 
-The K compiler is written in **38 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, includes a **fixed-arena functional SSA IR middle-end**, and emits **native x86-64 (Linux ELF64, Windows PE32+, UEFI `BOOTX64.EFI`, freestanding KrumpyOS ELF64) and AArch64 (Apple Silicon Mach-O64, Linux ARM64 ELF64) binaries directly** with **zero external assembler, linker, or libc dependencies**.
+The K compiler is written in **39 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, routes every target through a **single fixed-arena functional SSA IR middle-end (`%mem` + `%io` tokens + block arguments)**, and emits **native x86-64 (Linux ELF64, Windows PE32+, UEFI `BOOTX64.EFI`, freestanding KrumpyOS ELF64) and AArch64 (self-signed Apple Silicon Mach-O64, Linux ARM64 ELF64, UEFI `BOOTAA64.EFI`, freestanding KrumpyOS ELF64) binaries directly** with **zero external assembler, linker, or libc dependencies**.
 
 ## Quick start
 
@@ -53,14 +53,16 @@ k debug [tokens|ast|ir|asm|trace] <sources...> [-o <out>] [target]
 - `x86_64-windows` (`windows-x86_64`): Microsoft x64 ABI, direct standalone PE32+ `.exe` (`kernel32.dll`-only) or `.s`
 - `x86_64-unknown-uefi`: UEFI PE32+ `BOOTX64.EFI` application target
 - `x86_64-krumpyos` (`krumpyos-x86_64`): freestanding kernel ELF64 target with hardware intrinsics (`inb`/`outb`/`inw`/`outw`/`inl`/`outl`, `cli`/`sti`/`hlt`/`pause`, CR0-CR4, `lgdt`/`lidt`/`sidt`/`ltr`/`invlpg`, `rdmsr`/`wrmsr`, `cpuid_eax`, `rdtsc`, `xchg64`/`cmpxchg64`), `interrupt` handlers (`iretq`), `packed` and `align(N)` structs, and COM1 (`0x3F8`) serial `print()`/`assert()`
-- `aarch64-apple-darwin` (`arm64-macos`): Apple Silicon Mach-O64 executable lowered directly from `compiler/ir/` SSA IR
-- `aarch64-unknown-linux-gnu` (`aarch64-linux`): ARM64 Linux static ELF64 executable lowered directly from `compiler/ir/` SSA IR
+- `aarch64-apple-darwin` (`arm64-macos`): Apple Silicon self-signed Mach-O64 executable lowered through `compiler/ir/` SSA IR (`dist/k-macos-arm64`)
+- `aarch64-unknown-linux-gnu` (`aarch64-linux`): ARM64 Linux static ELF64 executable lowered through `compiler/ir/` SSA IR (`dist/k-linux-arm64`)
+- `aarch64-uefi` (`arm64-uefi`): UEFI PE32+ `BOOTAA64.EFI` (`0xAA64`) application target
+- `aarch64-krumpyos` (`krumpyos-arm64`): freestanding AArch64 kernel ELF64 target with `mmio_read8..64`, `mmio_write8..64`, `wfi`, `ic_iallu`, `read_cntfrq`, `psci_call`, and PL011 UART (`0x09000000`) serial `print()`/`assert()`
 
 ## Language & optimizer features
 
-- **Types & declarations:** `u8`, `u16`, `u32`, `u64`, `i32`, `i64`, `int`, `char`, `bool`, `void`, pointers, `volatile`, `struct` (`packed`, `align(N)`), `const`, `enum`, `static` globals/arrays, `extern`, `interrupt`, and opt-in `pure` functions (compile-time checked for zero global/pointer mutation and pure callees).
-- **Control flow & operators:** `if`/`else`, `while`, `for`, `switch`/`case`, `break`, `continue`, full compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`, `|=`, `&=`, `^=`, `<<=`, `>>=`), and compile-time constant folding.
-- **SSA IR & x86-64 optimizer:** fixed-arena functional SSA IR (`compiler/ir/`), store-to-load forwarding, algebraic simplification, CSE, dead-code & unused-function elimination, register-direct binary ops, x86 SIB indexed loads/stores (`[base + idx*scale]`), fused `cmp + jcc` branches, loop-weighted/sub-64-bit/leaf register allocation, and small leaf-function inlining.
+- **Types & declarations:** `u8`, `u16`, `u32`, `u64`, `i32`, `i64`, `int`, `char`, `bool`, `void`, `f64`, pointers, `const T*` (enforced read-only pointers), `volatile T*` (automatically lowered to `%io`-pinned volatile IR loads/stores), `struct` (`packed`, `align(N)`), `const`, `enum`, `static` globals/arrays, `extern`, `interrupt`, and opt-in `pure` functions (compile-time checked for zero global/pointer mutation and pure callees).
+- **Control flow & operators:** `if`/`else`, `while`, `for`, bounded range loops `for (i in start..bound) { ... } [else { ... }]` (immutable `const int` loop index satisfying NASA Rule 2 by construction), `switch`/`case`, `match`, `break`, `continue`, full compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`, `|=`, `&=`, `^=`, `<<=`, `>>=`), and compile-time constant folding.
+- **SSA IR & optimizer:** unified single-waist functional SSA IR (`compiler/ir/`) with `%mem` memory-generation tokens, `%io` linear hardware-effect tokens, `IR_BLK_ARG`/`IR_BLK_PARAM` block parameters for short-circuit control flow, provenance alias analysis, store-to-load forwarding, algebraic simplification, CSE, and dead-code/unused-function elimination across both `x86_64` (`x64_ir_regalloc.k`, `x64_ir_emit.k`) and `aarch64` (`arm64_regalloc.k`, `arm64_emit.k`).
 - **`kc` C-to-K transpiler (`tools/kc.k`):** standalone pure-K C transpiler targeting K and Ring-3 ELF64 binaries (`scripts/kc.ps1`).
 
 ## Self-hosting & rebuilding K

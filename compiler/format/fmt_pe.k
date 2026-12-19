@@ -42,7 +42,7 @@ int pe_hn_offset(int idx) {
     return off;
 }
 
-void pe_emit_dos_coff(struct Out* out) {
+void pe_emit_dos_coff_arch(struct Out* out, int machine) {
     out_byte(out, 77);
     out_byte(out, 90);
     out_zeros(out, 58);
@@ -50,13 +50,17 @@ void pe_emit_dos_coff(struct Out* out) {
     out_byte(out, 80);
     out_byte(out, 69);
     out_u16(out, 0);
-    out_u16(out, 34404);
+    out_u16(out, machine);
     out_u16(out, 3);
     out_u32(out, 0);
     out_u32(out, 0);
     out_u32(out, 0);
     out_u16(out, 240);
     out_u16(out, 34);
+}
+
+void pe_emit_dos_coff(struct Out* out) {
+    pe_emit_dos_coff_arch(out, 34404);
 }
 
 void pe_emit_opt_hdr_sub(struct Out* out, int entry_rva, int text_sz, int img_sz, int idt_rva, int iat_rva, int subsys) {
@@ -84,7 +88,7 @@ void pe_emit_opt_hdr_sub(struct Out* out, int entry_rva, int text_sz, int img_sz
     out_u16(out, subsys);
     if (subsys == 10) { out_u16(out, 0); } else { out_u16(out, 352); }
     out_u64(out, 1048576);
-    out_u64(out, 65536);
+    out_u64(out, 262144);
     out_u64(out, 1048576);
     out_u64(out, 4096);
     out_u32(out, 0);
@@ -222,5 +226,32 @@ void fmt_emit_uefi_pe64(struct X64* x, struct Out* out) {
     out_zeros(out, text_rsz - x.code_len);
     out_copy_bytes(out, x.rodata, x.rodata_len);
     out_zeros(out, rdata_rsz - x.rodata_len);
+    out_zeros(out, 512);
+}
+
+void fmt_emit_uefi_pe64_arm64(struct Arm64* a, struct Out* out) {
+    let text_rva = 4096;
+    let text_vsz = a.code_len;
+    let text_rsz = align_up(text_vsz, 512);
+    let rdata_rva = align_up(text_rva + text_vsz, 4096);
+    let rdata_vsz = align_up(a.rodata_len + 1, 16);
+    let rdata_rsz = align_up(rdata_vsz, 512);
+    let data_rva = align_up(rdata_rva + rdata_vsz, 4096);
+    let data_vsz = 4096 + align_up(a.ast.bss_size, 4096);
+    let img_sz = data_rva + data_vsz;
+
+    a64_patch_fixups(a, text_rva, rdata_rva, data_rva);
+
+    pe_emit_dos_coff_arch(out, 43620);
+    pe_emit_opt_hdr_sub(out, text_rva + a.entry_off, text_rsz, img_sz, 0, 0, 10);
+    pe_emit_sec_hdr(out, ".text", text_vsz, text_rva, text_rsz, 512, 1610612768);
+    pe_emit_sec_hdr(out, ".rdata", rdata_vsz, rdata_rva, rdata_rsz, 512 + text_rsz, 1073741888);
+    pe_emit_sec_hdr(out, ".data", data_vsz, data_rva, 512, 512 + text_rsz + rdata_rsz, -1073741760);
+
+    out_zeros(out, 512 - out.len);
+    out_copy_bytes(out, a.code, a.code_len);
+    out_zeros(out, text_rsz - a.code_len);
+    out_copy_bytes(out, a.rodata, a.rodata_len);
+    out_zeros(out, rdata_rsz - a.rodata_len);
     out_zeros(out, 512);
 }

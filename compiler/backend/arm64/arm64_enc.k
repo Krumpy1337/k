@@ -14,6 +14,7 @@ struct Arm64 {
     u64* fn_pos;
     u64* blk_pos;
     u64* blk_next;
+    u64* blk_slot;
     u64* fix_pos;
     u64* fix_kind;
     u64* fix_target;
@@ -29,6 +30,7 @@ struct Arm64 {
     u64* reg_end;
     u64* fn_reach;
     u64* fn_q;
+    u64* rt_pos;
     u64* sha_w;
     u8* sha_pad;
     u8* sha_dig;
@@ -36,13 +38,10 @@ struct Arm64 {
     int cur_saved;
     int cur_is_leaf;
     int cur_spill_base;
+    int cur_out_bytes;
     int has_print;
-    int has_reserve;
-    int has_write;
     int entry_off;
     int rt_print_off;
-    int rt_reserve_off;
-    int rt_write_off;
     int main_fn;
     int had_error;
 }
@@ -63,6 +62,7 @@ void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Tokens
     a.fn_pos = arena_words(arena, limit_functions());
     a.blk_pos = arena_words(arena, limit_ir_blocks());
     a.blk_next = arena_words(arena, limit_ir_blocks());
+    a.blk_slot = arena_words(arena, limit_ir_blocks());
     a.fix_pos = arena_words(arena, limit_fixups());
     a.fix_kind = arena_words(arena, limit_fixups());
     a.fix_target = arena_words(arena, limit_fixups());
@@ -78,6 +78,7 @@ void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Tokens
     a.reg_end = arena_words(arena, 8);
     a.fn_reach = arena_words(arena, limit_functions());
     a.fn_q = arena_words(arena, limit_functions());
+    a.rt_pos = arena_words(arena, 16);
     a.sha_w = arena_words(arena, 80);
     a.sha_pad = arena_bytes(arena, 64);
     a.sha_dig = arena_bytes(arena, 32);
@@ -85,13 +86,10 @@ void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Tokens
     a.cur_saved = 0;
     a.cur_is_leaf = 0;
     a.cur_spill_base = 0;
+    a.cur_out_bytes = 0;
     a.has_print = 0;
-    a.has_reserve = 0;
-    a.has_write = 0;
     a.entry_off = 0;
     a.rt_print_off = 0;
-    a.rt_reserve_off = 0;
-    a.rt_write_off = 0;
     a.main_fn = -1;
     a.had_error = 0;
 }
@@ -319,4 +317,140 @@ int a64_intern_str(struct Arm64* a, int tok) {
     }
     fail_steps("a64 intern str", limit_message_bytes());
     return off;
+}
+
+void a64_ldr_sp_any(struct Arm64* a, int rt, int off) {
+    if (off >= 0 && off < 32760 && (off & 7) == 0) {
+        a64_ldr_sp(a, rt, off);
+        return;
+    }
+    a64_add_imm(a, 17, 31, 0);
+    a64_mov_imm(a, 16, off);
+    a64_alu_rr(a, (u32)0x8B000000, 17, 17, 16);
+    a64_ldr_reg(a, rt, 17, 8);
+}
+
+void a64_str_sp_any(struct Arm64* a, int rt, int off) {
+    if (off >= 0 && off < 32760 && (off & 7) == 0) {
+        a64_str_sp(a, rt, off);
+        return;
+    }
+    a64_add_imm(a, 17, 31, 0);
+    a64_mov_imm(a, 16, off);
+    a64_alu_rr(a, (u32)0x8B000000, 17, 17, 16);
+    a64_str_reg(a, rt, 17, 8);
+}
+
+void a64_add_sp_any(struct Arm64* a, int rd, int off) {
+    if (off >= 0 && off <= 4095) {
+        a64_add_imm(a, rd, 31, off);
+        return;
+    }
+    a64_add_imm(a, rd, 31, 0);
+    a64_mov_imm(a, 17, off);
+    a64_alu_rr(a, (u32)0x8B000000, rd, rd, 17);
+}
+
+void a64_ldr_mem_sz(struct Arm64* a, int rt, int rn, int sz, bool is_signed) {
+    if (sz == 4 && is_signed) {
+        a64_u32(a, (u32)0xB9800000 | ((u32)(rn & 31) << (u32)5) | (u32)(rt & 31));
+        return;
+    }
+    a64_ldr_reg(a, rt, rn, sz);
+}
+
+void a64_ldr_idx_sz(struct Arm64* a, int rt, int rn, int rm, int sz, int scaled, bool is_signed) {
+    if (sz == 4 && is_signed) {
+        let base = (u32)0xB8A06800;
+        if (scaled != 0) { base = base | (u32)0x00001000; }
+        a64_u32(a, base | ((u32)(rm & 31) << (u32)16) | ((u32)(rn & 31) << (u32)5) | (u32)(rt & 31));
+        return;
+    }
+    a64_ldr_idx(a, rt, rn, rm, sz, scaled);
+}
+
+void a64_adrp_add(struct Arm64* a, int rd, int kind, int tgt) {
+    a64_add_fix(a, a.code_len, kind, tgt);
+    a64_u32(a, (u32)0x90000000 | (u32)(rd & 31));
+    a64_u32(a, (u32)0x91000000 | ((u32)(rd & 31) << (u32)5) | (u32)(rd & 31));
+}
+
+void a64_blr(struct Arm64* a, int rn) {
+    a64_u32(a, (u32)0xD63F0000 | ((u32)(rn & 31) << (u32)5));
+}
+
+void a64_fmov_dx(struct Arm64* a, int dd, int xn) {
+    a64_u32(a, (u32)0x9E670000 | ((u32)(xn & 31) << (u32)5) | (u32)(dd & 31));
+}
+
+void a64_fmov_xd(struct Arm64* a, int xd, int dn) {
+    a64_u32(a, (u32)0x9E660000 | ((u32)(dn & 31) << (u32)5) | (u32)(xd & 31));
+}
+
+void a64_fop_dd(struct Arm64* a, u32 base_op, int dd, int dn, int dm) {
+    a64_u32(a, base_op | ((u32)(dm & 31) << (u32)16) | ((u32)(dn & 31) << (u32)5) | (u32)(dd & 31));
+}
+
+void a64_fcmp(struct Arm64* a, int dn, int dm) {
+    a64_u32(a, (u32)0x1E602000 | ((u32)(dm & 31) << (u32)16) | ((u32)(dn & 31) << (u32)5));
+}
+
+void a64_ro_text(struct Arm64* a, char* msg) {
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if ((int)msg[i] == 0) { return; }
+        if (a.rodata_len + 4 >= a.rodata_cap) { fail_capacity("arm64 rodata", a.rodata_cap); }
+        a.rodata[a.rodata_len] = (u8)msg[i];
+        a.rodata_len += 1;
+        i += 1;
+    }
+    fail_steps("a64 ro text", limit_message_bytes());
+}
+
+int a64_ro_assert_msg(struct Arm64* a, int tok) {
+    let off = a.rodata_len;
+    let f = (int)a.tokens.file[tok];
+    let s = (int)a.tokens.start[tok];
+    let ps = (int)a.files.path_start[f];
+    let pl = (int)a.files.path_len[f];
+    let line = lint_count_newlines(file_source(a.files, f), 0, s, s + 1) + 1;
+    a64_ro_text(a, "assertion failed at ");
+    a64_ro_span(a, a.files.paths, ps, ps + pl);
+    a.rodata[a.rodata_len] = (u8)58; a.rodata_len += 1;
+    a64_ro_dec(a, line);
+    a.rodata[a.rodata_len] = (u8)10; a.rodata_len += 1;
+    a.rodata[a.rodata_len] = (u8)0; a.rodata_len += 1;
+    return off;
+}
+
+void a64_ro_span(struct Arm64* a, u8* src, int s, int e) {
+    let p = s;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if (p >= e) { return; }
+        if (a.rodata_len + 4 >= a.rodata_cap) { fail_capacity("arm64 rodata", a.rodata_cap); }
+        a.rodata[a.rodata_len] = src[p];
+        a.rodata_len += 1;
+        p += 1;
+    }
+    fail_steps("a64 ro span", limit_message_bytes());
+}
+
+void a64_ro_dec(struct Arm64* a, int value) {
+    let div = decimal_divisor(value, limit_number_digits());
+    let rest = value;
+    let steps = 0;
+    while (steps < limit_number_digits()) {
+        steps += 1;
+        if (div == 0) { return; }
+        if (a.rodata_len + 4 >= a.rodata_cap) { fail_capacity("arm64 rodata", a.rodata_cap); }
+        a.rodata[a.rodata_len] = (u8)(48 + rest / div);
+        a.rodata_len += 1;
+        rest = rest - rest / div * div;
+        div = div / 10;
+    }
+    fail_steps("a64 ro dec", limit_number_digits());
 }

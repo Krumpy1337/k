@@ -146,14 +146,22 @@ int p_intern_struct(struct Parser* p, int tok) {
     return id;
 }
 
+int p_parse_type_quals(struct Parser* p) {
+    let quals = 0;
+    let steps = 0;
+    while (steps < limit_ptr_depth()) {
+        steps += 1;
+        if (p_kind(p) != 0) { return quals; }
+        if (p_tok_is(p, p.pos, "volatile")) { quals = quals | 16777216; p.pos += 1; }
+        else if (p_tok_is(p, p.pos, "const")) { quals = quals | 33554432; p.pos += 1; }
+        else { return quals; }
+    }
+    fail_steps("parse type quals", limit_ptr_depth());
+    return quals;
+}
+
 int p_parse_base_type(struct Parser* p) {
     let k = p_kind(p);
-    if (k == 0) {
-        if (p_tok_is(p, p.pos, "volatile")) {
-            p.pos = p.pos + 1;
-            k = p_kind(p);
-        }
-    }
     let prim = ty_from_keyword(k);
     if (prim != 0) {
         p.pos = p.pos + 1;
@@ -184,6 +192,7 @@ int p_parse_base_type(struct Parser* p) {
 }
 
 int p_parse_type(struct Parser* p) {
+    let quals = p_parse_type_quals(p);
     let base = p_parse_base_type(p);
     if (base == 0) {
         return 0;
@@ -193,7 +202,7 @@ int p_parse_type(struct Parser* p) {
     while (steps < limit_ptr_depth()) {
         steps = steps + 1;
         if (p_kind(p) != 24) {
-            return ty_make(base, depth);
+            return ty_make(base, depth) | quals;
         }
         p.pos = p.pos + 1;
         depth = depth + 1;

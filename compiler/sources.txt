@@ -20,10 +20,8 @@ compiler/backend/asm/codegen_expr.k
 compiler/backend/asm/codegen_stmt.k
 compiler/backend/x64/x64_buf.k
 compiler/backend/x64/x64_enc.k
-compiler/backend/x64/x64_regalloc.k
-compiler/backend/x64/x64_opt.k
-compiler/backend/x64/x64_emit_expr.k
-compiler/backend/x64/x64_emit_stmt.k
+compiler/backend/x64/x64_ir_regalloc.k
+compiler/backend/x64/x64_ir_emit.k
 compiler/backend/x64/x64_kernel.k
 compiler/backend/x64/x64_rt_linux.k
 compiler/backend/x64/x64_rt_win.k
@@ -32,6 +30,7 @@ compiler/format/fmt_pe.k
 compiler/format/fmt_sha256.k
 compiler/backend/arm64/arm64_enc.k
 compiler/backend/arm64/arm64_regalloc.k
+compiler/backend/arm64/arm64_rt.k
 compiler/backend/arm64/arm64_emit.k
 compiler/format/fmt_macho.k
 compiler/debug/debug_dump.k

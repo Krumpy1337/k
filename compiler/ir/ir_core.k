@@ -27,7 +27,16 @@ enum IrOp {
     IR_ADDR_GLOBAL = 25,
     IR_ADDR_LOCAL = 26,
     IR_ARG = 27,
-    IR_STR = 28
+    IR_STR = 28,
+    IR_LNOT = 29,
+    IR_CAST = 30,
+    IR_ADDR_FN = 31,
+    IR_CALL_IND = 32,
+    IR_LOAD_VOL = 33,
+    IR_STORE_VOL = 34,
+    IR_INTRINSIC = 35,
+    IR_BLK_ARG = 36,
+    IR_BLK_PARAM = 37
 }
 
 struct Ir {
@@ -40,6 +49,8 @@ struct Ir {
     u64* inst_c;
     u64* inst_blk;
     u64* inst_live;
+    u64* inst_io;
+    u64* inst_mem;
     int inst_len;
 
     u64* blk_first;
@@ -56,12 +67,17 @@ struct Ir {
     u64* expr_val;
     u64* wk_kind;
     u64* wk_id;
+    u64* wk_flag;
     int wk_len;
     u64* sk_kind;
     u64* sk_a;
     u64* sk_b;
     int sk_len;
     int cur_blk;
+    int cur_io;
+    int cur_mem;
+    int loop_cont_blk;
+    int loop_end_blk;
 }
 
 void ir_init(struct Ir* ir, struct Arena* arena, struct Ast* ast, struct Files* files) {
@@ -75,6 +91,8 @@ void ir_init(struct Ir* ir, struct Arena* arena, struct Ast* ast, struct Files* 
     ir.inst_c = arena_words(arena, ic);
     ir.inst_blk = arena_words(arena, ic);
     ir.inst_live = arena_words(arena, ic);
+    ir.inst_io = arena_words(arena, ic);
+    ir.inst_mem = arena_words(arena, ic);
     ir.inst_len = 0;
 
     let bc = limit_ir_blocks();
@@ -93,12 +111,17 @@ void ir_init(struct Ir* ir, struct Arena* arena, struct Ast* ast, struct Files* 
     ir.expr_val = arena_words(arena, limit_exprs());
     ir.wk_kind = arena_words(arena, limit_eval_stack());
     ir.wk_id = arena_words(arena, limit_eval_stack());
+    ir.wk_flag = arena_words(arena, limit_eval_stack());
     ir.wk_len = 0;
     ir.sk_kind = arena_words(arena, limit_parse_stack());
     ir.sk_a = arena_words(arena, limit_parse_stack());
     ir.sk_b = arena_words(arena, limit_parse_stack());
     ir.sk_len = 0;
     ir.cur_blk = 0;
+    ir.cur_io = 0;
+    ir.cur_mem = 0;
+    ir.loop_cont_blk = -1;
+    ir.loop_end_blk = -1;
 }
 
 int ir_new_blk(struct Ir* ir) {
@@ -127,11 +150,24 @@ int ir_emit(struct Ir* ir, int op, int ty, int a, int b, int c) {
     ir.inst_c[id] = (u64)c;
     ir.inst_blk[id] = (u64)ir.cur_blk;
     ir.inst_live[id] = (u64)1;
+    ir.inst_io[id] = (u64)0;
+    ir.inst_mem[id] = (u64)0;
     ir.inst_len = id + 1;
     if ((int)ir.blk_first[ir.cur_blk] < 0) {
         ir.blk_first[ir.cur_blk] = (u64)id;
     }
     ir.blk_last[ir.cur_blk] = (u64)id;
+    return id;
+}
+
+int ir_emit_io(struct Ir* ir, int op, int ty, int a, int b, int c, bool touches_mem) {
+    let id = ir_emit(ir, op, ty, a, b, c);
+    ir.cur_io += 1;
+    ir.inst_io[id] = (u64)ir.cur_io;
+    if (touches_mem) {
+        ir.cur_mem += 1;
+        ir.inst_mem[id] = (u64)ir.cur_mem;
+    }
     return id;
 }
 
@@ -164,13 +200,22 @@ char* ir_op_name(int op) {
     if (op == IR_ADDR_LOCAL) { return "addr.l"; }
     if (op == IR_ARG) { return "arg"; }
     if (op == IR_STR) { return "str"; }
+    if (op == IR_LNOT) { return "lnot"; }
+    if (op == IR_CAST) { return "cast"; }
+    if (op == IR_ADDR_FN) { return "addr.fn"; }
+    if (op == IR_CALL_IND) { return "call.ind"; }
+    if (op == IR_LOAD_VOL) { return "load.vol"; }
+    if (op == IR_STORE_VOL) { return "store.vol"; }
+    if (op == IR_INTRINSIC) { return "intrin"; }
+    if (op == IR_BLK_ARG) { return "blk.arg"; }
+    if (op == IR_BLK_PARAM) { return "blk.param"; }
     return "nop";
 }
 
 bool ir_op_is_pure(int op) {
     if (op >= IR_CONST && op <= IR_CMP) { return true; }
-    if (op == IR_ADDR_GLOBAL || op == IR_ADDR_LOCAL) { return true; }
-    return false;
+    if (op == IR_ADDR_GLOBAL || op == IR_ADDR_LOCAL || op == IR_STR) { return true; }
+    return op == IR_LNOT || op == IR_CAST || op == IR_ADDR_FN;
 }
 
 bool ir_op_is_bin(int op) {
@@ -186,13 +231,24 @@ void ir_dump_inst(struct Out* out, struct Ir* ir, int id) {
     out_text(out, ir_op_name(op));
     out_text(out, " ");
     out_decimal(out, (int)ir.inst_a[id]);
-    if (ir_op_is_bin(op) || op == IR_CMP || op == IR_STORE_LOCAL || op == IR_STORE_MEM || op == IR_BR) {
+    let two_ops = ir_op_is_bin(op) || op == IR_CMP || op == IR_STORE_LOCAL || op == IR_STORE_MEM || op == IR_BR;
+    if (two_ops || op == IR_CAST || op == IR_CALL_IND || op == IR_STORE_VOL || op == IR_INTRINSIC || op == IR_BLK_ARG || op == IR_ARG) {
         out_text(out, ", ");
         out_decimal(out, (int)ir.inst_b[id]);
     }
     if (op == IR_CMP || op == IR_BR) {
         out_text(out, ", ");
         out_decimal(out, (int)ir.inst_c[id]);
+    }
+    if ((int)ir.inst_io[id] > 0) {
+        out_text(out, " [io#");
+        out_decimal(out, (int)ir.inst_io[id]);
+        out_text(out, "]");
+    }
+    if ((int)ir.inst_mem[id] > 0) {
+        out_text(out, " [mem#");
+        out_decimal(out, (int)ir.inst_mem[id]);
+        out_text(out, "]");
     }
     out_text(out, "\n");
 }

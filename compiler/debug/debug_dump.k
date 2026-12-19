@@ -170,9 +170,13 @@ void dbg_dump_fn_map(struct Out* out, struct X64* x) {
 
 int dbg_dump_asm(struct Out* out, struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* err, int target) {
     out_text(out, "=== K DEBUG LEVEL 3: ASSEMBLY & MACHINE CODE MAP ===\n");
+    struct Ir ir;
+    ir_init(&ir, arena, ast, files);
+    ir_lower_all(&ir);
+    ir_opt_all(&ir);
     struct X64 x;
-    x64_init(&x, arena, ast, tokens, files, err, target);
-    x_emit_all_fns(&x);
+    x64_init_ir(&x, arena, &ir, tokens, err, target);
+    x_ir_emit_all_fns(&x);
     out_text(out, ".text bytes: ");
     out_decimal(out, x.code_len);
     out_text(out, "\n.rodata bytes: ");

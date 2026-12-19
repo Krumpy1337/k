@@ -41,34 +41,33 @@ int driver_lex_all(struct Tokens* tokens, struct Files* files, struct Out* err) 
     return 1;
 }
 
-int driver_emit_arm64(struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* out, struct Out* err, int target) {
-    struct Ir ir;
-    ir_init(&ir, arena, ast, files);
-    ir_lower_all(&ir);
-    ir_opt_all(&ir);
+int driver_emit_arm64(struct Arena* arena, struct Ir* ir, struct Tokens* tokens, struct Out* out, struct Out* err, int target) {
     struct Arm64 a;
-    a64_init(&a, arena, &ir, tokens, err, target);
+    a64_init(&a, arena, ir, tokens, err, target);
     a64_emit_all(&a);
     if (a.main_fn < 0) {
         out_text(err, "error: missing `main` function for arm64 build\n");
         return 1;
     }
-    if (target == 4) {
-        fmt_emit_macho64_arm64(&a, out);
-        return a.had_error;
-    }
+    if (target == 4) { fmt_emit_macho64_arm64(&a, out); return a.had_error; }
+    if (target == 6) { fmt_emit_uefi_pe64_arm64(&a, out); return a.had_error; }
+    if (target == 7) { fmt_emit_krumpyos_elf_arm64(&a, out); return a.had_error; }
     fmt_emit_elf64_arm64(&a, out);
     return a.had_error;
 }
 
 int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* out, struct Out* err, int target, int trace) {
-    if (target == 4 || target == 5) {
-        return driver_emit_arm64(arena, ast, tokens, files, out, err, target);
+    struct Ir ir;
+    ir_init(&ir, arena, ast, files);
+    ir_lower_all(&ir);
+    ir_opt_all(&ir);
+    if (target >= 4) {
+        return driver_emit_arm64(arena, &ir, tokens, out, err, target);
     }
     struct X64 x;
-    x64_init(&x, arena, ast, tokens, files, err, target);
+    x64_init_ir(&x, arena, &ir, tokens, err, target);
     x.trace_enabled = trace;
-    x_emit_all_fns(&x);
+    x_ir_emit_all_fns(&x);
     if (x.main_fn < 0) {
         out_text(err, "error: missing `main` function for executable build\n");
         return 1;

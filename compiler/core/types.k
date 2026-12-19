@@ -24,19 +24,47 @@ int ty_ptr(int ty) {
     return (ty >> 16) & 255;
 }
 
+int ty_quals(int ty) {
+    return ty & 50331648;
+}
+
+bool ty_is_volatile(int ty) {
+    return (ty & 16777216) != 0;
+}
+
+bool ty_is_const(int ty) {
+    return (ty & 33554432) != 0;
+}
+
+int ty_with_volatile(int ty) {
+    return ty | 16777216;
+}
+
+int ty_with_const(int ty) {
+    return ty | 33554432;
+}
+
+int ty_strip_quals(int ty) {
+    return ty & 16777215;
+}
+
 bool ty_is_ptr(int ty) {
     return ty_ptr(ty) > 0;
 }
 
 int ty_addr_of(int ty) {
-    return ty_make(ty_base(ty), ty_ptr(ty) + 1);
+    return ty_make(ty_base(ty), ty_ptr(ty) + 1) | ty_quals(ty);
 }
 
 int ty_deref(int ty) {
-    if (ty_ptr(ty) == 0) {
+    let p = ty_ptr(ty);
+    if (p == 0) {
         return 0;
     }
-    return ty_make(ty_base(ty), ty_ptr(ty) - 1);
+    if (p > 1) {
+        return ty_make(ty_base(ty), p - 1) | ty_quals(ty);
+    }
+    return ty_make(ty_base(ty), 0) | (ty & 16777216);
 }
 
 bool ty_is_struct_base(int ty) {

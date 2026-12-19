@@ -319,7 +319,7 @@ void p_parse_top_decl(struct Parser* p) {
             assert(ok || !ok);
             return;
         }
-        if (p_tok_is(p, p.pos, "const")) {
+        if (p_tok_is(p, p.pos, "const") && p_kind_at(p, p.pos + 2) == 26) {
             p_parse_const_decl(p);
             return;
         }

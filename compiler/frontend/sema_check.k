@@ -164,6 +164,28 @@ void sema_check_pure_assign(struct Sema* s, int lhs, int tok) {
     sema_error(s, tok, "pure function cannot mutate global or pointed-to memory");
 }
 
+void sema_check_call_const_args(struct Sema* s, int fid, int first_arg, int tok) {
+    let ast = s.ast;
+    let pstart = (int)ast.fn_param_start[fid];
+    let plen = (int)ast.fn_param_len[fid];
+    let cur = first_arg;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_args()) {
+        steps += 1;
+        if (cur < 0 || i >= plen) { return; }
+        let aty = (int)ast.expr_type[(int)ast.arg_expr[cur]];
+        let pty = (int)ast.param_type[pstart + i];
+        if (ty_is_ptr(pty) && ty_is_const(pty) == false && ty_is_const(aty)) {
+            sema_error(s, tok, "cannot pass const pointer to non-const parameter");
+            return;
+        }
+        cur = (int)ast.arg_next[cur];
+        i += 1;
+    }
+    fail_steps("sema const args", limit_args());
+}
+
 void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
     let ast = s.ast;
     let tok = (int)ast.expr_tok[id];
@@ -187,6 +209,7 @@ void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
             sema_error(s, tok, "pure function cannot call non-pure function");
             return;
         }
+        sema_check_call_const_args(s, fid, (int)ast.expr_a[id], tok);
         ast.expr_c[id] = (u64)fid;
         ast.expr_type[id] = ast.fn_ret[fid];
         return;
@@ -384,6 +407,22 @@ void sema_check_for_switch(struct Sema* s, int sid, int k) {
     }
     if (k == 13 && (int)ast.stmt_b[sid] == 0) {
         sema_check_case_label(s, (int)ast.stmt_a[sid]);
+        return;
+    }
+    if (k == 14) {
+        let re = (int)ast.stmt_a[sid];
+        let st = sema_check_expr(s, (int)ast.expr_a[re]);
+        let bt = sema_check_expr(s, (int)ast.expr_b[re]);
+        if (st == 0 || bt == 0) { return; }
+        if ((int)ast.stmt_c[sid] >= 0) { sema_push_block(s, (int)ast.stmt_c[sid]); }
+        let sc = s.scope_depth + 1;
+        sema_stk_push(s, 2, -1, sc);
+        s.scope_depth = sc;
+        let vtok = (int)ast.expr_tok[re];
+        let lid = sema_add_local(s, (int)s.tokens.file[vtok], (int)s.tokens.start[vtok], (int)s.tokens.end[vtok], ty_with_const(ty_int()));
+        ast.expr_c[re] = (u64)lid;
+        sema_enter_breakable(s, 4);
+        if ((int)ast.stmt_b[sid] >= 0) { sema_stk_push(s, 1, (int)ast.stmt_b[sid], sc); }
     }
 }
 
@@ -473,13 +512,12 @@ void sema_check_compound_target(struct Sema* s, int lhs, int rhs) {
 bool sema_is_assignable(struct Sema* s, int id) {
     let ast = s.ast;
     let k = (int)ast.expr_kind[id];
-    if (k == 13) {
-        return (int)ast.global_count[(int)ast.expr_a[id]] == 1;
-    }
-    if (k == 6) {
-        return (int)ast.expr_a[id] == 4;
-    }
-    return k == 5 || k == 10 || k == 11;
+    if (k == 13) { return (int)ast.global_count[(int)ast.expr_a[id]] == 1; }
+    if (k == 5) { return ty_is_const((int)ast.local_type[(int)ast.expr_a[id]]) == false; }
+    if (k == 6) { return (int)ast.expr_a[id] == 4 && ty_is_const((int)ast.expr_type[(int)ast.expr_b[id]]) == false; }
+    if (k == 10) { return ty_is_const((int)ast.expr_type[(int)ast.expr_a[id]]) == false; }
+    if (k == 11 && (int)ast.expr_c[id] != 0) { return ty_is_const((int)ast.expr_type[(int)ast.expr_a[id]]) == false; }
+    return k == 11;
 }
 
 void sema_check_one_stmt(struct Sema* s, int sid) {

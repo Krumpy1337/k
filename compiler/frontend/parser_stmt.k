@@ -46,6 +46,14 @@ void p_blk_attach(struct Parser* p, int kind, int owner, int first) {
         p.ast.stmt_b[owner] = (u64)first;
         return;
     }
+    if (kind == 8) {
+        p.ast.stmt_b[owner] = (u64)first;
+        return;
+    }
+    if (kind == 9) {
+        p.ast.stmt_c[owner] = (u64)first;
+        return;
+    }
     p.ast.stmt_a[owner] = (u64)first;
 }
 
@@ -85,6 +93,12 @@ void p_close_block(struct Parser* p) {
         p.ast.fn_close_tok[owner] = (u64)close_tok;
     }
     p_blk_attach(p, kind, owner, first);
+    if (kind == 8 && p_kind(p) == 16) {
+        p.pos = p.pos + 1;
+        if (p_expect(p, 43, "expected '{' after 'else'") == false) { return; }
+        p_blk_push(p, 9, owner);
+        return;
+    }
     if (kind != 2) {
         return;
     }
@@ -267,10 +281,35 @@ int p_parse_for_clause(struct Parser* p, int end_tok) {
     return ast_new_stmt(p.ast, 7, lhs, 0, 0, 0, tok);
 }
 
+void p_parse_for_range(struct Parser* p, int tok, int has_paren) {
+    if (p_kind(p) == 19) { p.pos += 1; }
+    let vtok = p.pos;
+    p.pos += 2;
+    let start_e = p_parse_expr(p);
+    if (p.had_error != 0) { return; }
+    if (p_expect(p, 65, "expected '..' in range for") == false) { return; }
+    let bound_e = p_parse_expr(p);
+    if (p.had_error != 0) { return; }
+    if (has_paren != 0 && p_expect(p, 42, "expected ')' after for range") == false) { return; }
+    if (p_expect(p, 43, "expected '{' after for range") == false) { return; }
+    let re = ast_new_expr(p.ast, 15, start_e, bound_e, 0, vtok);
+    let sid = ast_new_stmt(p.ast, 14, re, -1, -1, 0, tok);
+    p_blk_append(p, sid);
+    p_blk_push(p, 8, sid);
+}
+
 void p_parse_for_head(struct Parser* p) {
     let tok = p.pos;
     p.pos = p.pos + 1;
-    if (p_expect(p, 41, "expected '(' after 'for'") == false) { return; }
+    let has_paren = 0;
+    if (p_kind(p) == 41) { has_paren = 1; p.pos += 1; }
+    let v_at = p.pos;
+    if (p_kind(p) == 19) { v_at += 1; }
+    if (p_kind_at(p, v_at) == 0 && p_kind_at(p, v_at + 1) == 0 && p_tok_is(p, v_at + 1, "in")) {
+        p_parse_for_range(p, tok, has_paren);
+        return;
+    }
+    if (has_paren == 0) { p_error(p, "expected '(' after 'for'"); return; }
     let init_s = p_parse_for_clause(p, 39);
     if (p.had_error != 0) { return; }
     let cond_e = -1;

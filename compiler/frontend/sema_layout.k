@@ -216,6 +216,22 @@ int sema_find_fn(struct Sema* s, int tok) {
     return -1;
 }
 
+int sema_find_builtin_mmio(struct Sema* s, int f, int st, int en) {
+    if (span_is_text(s.files, f, st, en, "mmio_read8")) { return -45; }
+    if (span_is_text(s.files, f, st, en, "mmio_read16")) { return -46; }
+    if (span_is_text(s.files, f, st, en, "mmio_read32")) { return -47; }
+    if (span_is_text(s.files, f, st, en, "mmio_read64")) { return -48; }
+    if (span_is_text(s.files, f, st, en, "mmio_write8")) { return -49; }
+    if (span_is_text(s.files, f, st, en, "mmio_write16")) { return -50; }
+    if (span_is_text(s.files, f, st, en, "mmio_write32")) { return -51; }
+    if (span_is_text(s.files, f, st, en, "mmio_write64")) { return -52; }
+    if (span_is_text(s.files, f, st, en, "wfi")) { return -53; }
+    if (span_is_text(s.files, f, st, en, "ic_iallu")) { return -54; }
+    if (span_is_text(s.files, f, st, en, "read_cntfrq")) { return -55; }
+    if (span_is_text(s.files, f, st, en, "psci_call")) { return -56; }
+    return 0;
+}
+
 int sema_find_builtin(struct Sema* s, int tok) {
     let f = (int)s.tokens.file[tok];
     let st = (int)s.tokens.start[tok];
@@ -255,19 +271,19 @@ int sema_find_builtin(struct Sema* s, int tok) {
     if (span_is_text(s.files, f, st, en, "xchg64")) { return -42; }
     if (span_is_text(s.files, f, st, en, "cmpxchg64")) { return -43; }
     if (span_is_text(s.files, f, st, en, "cpuid_eax")) { return -44; }
-    return 0;
+    return sema_find_builtin_mmio(s, f, st, en);
 }
 
 int sema_builtin_ret(int bid) {
-    if (bid == -12) { return ty_u8(); }
+    if (bid == -12 || bid == -45) { return ty_u8(); }
     if (bid == -17) { return ty_u64(); }
     if (bid == -18) { return ty_u64(); }
     if (bid == -19) { return ty_u64(); }
     if (bid == -20) { return ty_u64(); }
     if (bid == -26) { return ty_u64(); }
-    if (bid == -30) { return ty_u16(); }
-    if (bid == -32) { return ty_u32(); }
-    if (bid == -35) { return ty_u64(); }
+    if (bid == -30 || bid == -46) { return ty_u16(); }
+    if (bid == -32 || bid == -47) { return ty_u32(); }
+    if (bid == -35 || bid == -48 || bid == -55 || bid == -56) { return ty_u64(); }
     if (bid == -36) { return ty_u64(); }
     if (bid == -41) { return ty_u64(); }
     if (bid == -42) { return ty_u64(); }

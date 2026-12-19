@@ -60,6 +60,7 @@ char* punct_text(int kind) {
     if (kind == 62) { return "^="; }
     if (kind == 63) { return "<<="; }
     if (kind == 64) { return ">>="; }
+    if (kind == 65) { return ".."; }
     return "eof";
 }
 
@@ -217,6 +218,10 @@ int parse_target_arg(struct Files* files, int index) {
     if (arg_is(files, index, "arm64-macos")) { return 4; }
     if (arg_is(files, index, "aarch64-unknown-linux-gnu")) { return 5; }
     if (arg_is(files, index, "aarch64-linux")) { return 5; }
+    if (arg_is(files, index, "aarch64-uefi")) { return 6; }
+    if (arg_is(files, index, "uefi-aarch64")) { return 6; }
+    if (arg_is(files, index, "aarch64-krumpyos")) { return 7; }
+    if (arg_is(files, index, "krumpyos-aarch64")) { return 7; }
     return -1;
 }
 

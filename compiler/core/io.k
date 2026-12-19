@@ -1,4 +1,4 @@
-extern int k_rt_reserve(int bytes);
+extern int k_rt_reserve(int bytes); 
 extern int k_rt_argc();
 extern int k_rt_argv(int index, int buf, int cap);
 extern int k_rt_read_file(int path, int path_len, int buf, int cap);

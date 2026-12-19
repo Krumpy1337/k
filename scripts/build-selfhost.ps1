@@ -39,11 +39,15 @@ Write-Host "=== Self-hosted Power-of-10 lint (28+ modules) ==="
 & (Join-Path $build "k-stage3.exe") lint @sources
 if ($LASTEXITCODE -ne 0) { throw "Self-hosted lint failed" }
 
-Write-Host "=== Cross-compile Linux ELF64 & copy dist outputs ==="
+Write-Host "=== Cross-compile Linux ELF64, macOS ARM64 & copy dist outputs ==="
 $dist = Join-Path $root "dist"
 New-Item -ItemType Directory -Force $dist | Out-Null
 & (Join-Path $build "k-stage3.exe") build @sources -o (Join-Path $dist "k-linux-x86_64") x86_64-unknown-linux-gnu
 if ($LASTEXITCODE -ne 0) { throw "Linux ELF64 cross-compile failed" }
+& (Join-Path $build "k-stage3.exe") build @sources -o (Join-Path $dist "k-macos-arm64") aarch64-apple-darwin
+if ($LASTEXITCODE -ne 0) { throw "macOS ARM64 cross-compile failed" }
+& (Join-Path $build "k-stage3.exe") build @sources -o (Join-Path $dist "k-linux-arm64") aarch64-unknown-linux-gnu
+if ($LASTEXITCODE -ne 0) { throw "Linux ARM64 cross-compile failed" }
 Copy-Item -Force (Join-Path $dist "k-linux-x86_64") (Join-Path $dist "k")
 Copy-Item -Force (Join-Path $build "k-stage3.exe") (Join-Path $dist "k.exe")
-Write-Host "Done: $(Join-Path $dist 'k'), $(Join-Path $dist 'k-linux-x86_64'), and $(Join-Path $dist 'k.exe')"
+Write-Host "Done: $(Join-Path $dist 'k'), $(Join-Path $dist 'k-linux-x86_64'), $(Join-Path $dist 'k-macos-arm64'), $(Join-Path $dist 'k-linux-arm64'), and $(Join-Path $dist 'k.exe')"

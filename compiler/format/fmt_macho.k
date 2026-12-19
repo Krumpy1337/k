@@ -157,24 +157,46 @@ void macho_emit_codesig(struct Arm64* a, struct Out* out, int text_seg_sz, int c
     fail_steps("macho codesig", limit_structs());
 }
 
+void macho_emit_data_seg(struct Out* out, int vmaddr, int foff, int bss_sz) {
+    let vmsz = align_up(bss_sz, 16384);
+    macho_emit_seg_hdr(out, "__DATA", vmaddr, vmsz, foff, 0, 3, 1);
+    macho_put_name16(out, "__bss");
+    macho_put_name16(out, "__DATA");
+    out_u64(out, vmaddr);
+    out_u64(out, bss_sz);
+    out_u32(out, 0);
+    out_u32(out, 4);
+    out_u32(out, 0);
+    out_u32(out, 0);
+    out_u32(out, 1);
+    out_u32(out, 0);
+    out_u32(out, 0);
+    out_u32(out, 0);
+}
+
 void fmt_emit_macho64_arm64(struct Arm64* a, struct Out* out) {
+    let base = 4294967296;
     let code_off = 4096;
     let total_code = a.code_len + a.rodata_len;
     let seg_sz = align_up(code_off + total_code, 16384);
+    let bss_sz = 16 + a.ast.bss_size;
+    let data_vmsz = align_up(bss_sz, 16384);
+    a64_patch_fixups(a, base + code_off, base + code_off + a.code_len, base + seg_sz);
     let n_slots = seg_sz / 4096;
     let cs_sz = align_up(20 + 94 + n_slots * 32, 16);
-    let sizeofcmds = 600;
+    let sizeofcmds = 752;
     out_u32(out, (int)(u32)0xFEEDFACF);
     out_u32(out, 16777228);
     out_u32(out, 0);
     out_u32(out, 2);
-    out_u32(out, 11);
+    out_u32(out, 12);
     out_u32(out, sizeofcmds);
     out_u32(out, (int)(u32)0x00200085);
     out_u32(out, 0);
-    macho_emit_seg_hdr(out, "__PAGEZERO", 0, 4294967296, 0, 0, 0, 0);
+    macho_emit_seg_hdr(out, "__PAGEZERO", 0, base, 0, 0, 0, 0);
     macho_emit_text_seg(out, code_off, total_code, seg_sz);
-    macho_emit_seg_hdr(out, "__LINKEDIT", 4294967296 + seg_sz, align_up(cs_sz, 16384), seg_sz, cs_sz, 1, 0);
+    macho_emit_data_seg(out, base + seg_sz, seg_sz, bss_sz);
+    macho_emit_seg_hdr(out, "__LINKEDIT", base + seg_sz + data_vmsz, align_up(cs_sz, 16384), seg_sz, cs_sz, 1, 0);
     macho_emit_dyld_cmds(out, code_off + a.entry_off, seg_sz, cs_sz);
     out_zeros(out, code_off - out.len);
     out_copy_bytes(out, a.code, a.code_len);
@@ -183,35 +205,37 @@ void fmt_emit_macho64_arm64(struct Arm64* a, struct Out* out) {
     macho_emit_codesig(a, out, seg_sz, cs_sz);
 }
 
-void fmt_emit_elf64_arm64(struct Arm64* a, struct Out* out) {
-    let base = 4194304;
-    let code_off = 4096;
-    let file_sz = code_off + a.code_len + a.rodata_len;
+void fmt_emit_elf64_arm64_at(struct Arm64* a, struct Out* out, int base) {
+    let text_off = 4096;
+    let text_sz = a.code_len;
+    let ro_off = align_up(text_off + text_sz, 4096);
+    let ro_sz = a.rodata_len;
+    if (ro_sz == 0) { ro_sz = 1; }
+    let bss_off = align_up(ro_off + ro_sz, 4096);
+    let bss_msz = 16 + align_up(a.ast.bss_size, 4096);
+    a64_patch_fixups(a, base + text_off, base + ro_off, base + bss_off);
+
     out_byte(out, 127); out_byte(out, 69); out_byte(out, 76); out_byte(out, 70);
-    out_byte(out, 2); out_byte(out, 1); out_byte(out, 1); out_byte(out, 0);
-    out_zeros(out, 8);
-    out_u16(out, 2);
-    out_u16(out, 183);
-    out_u32(out, 1);
-    out_u64(out, base + code_off + a.entry_off);
-    out_u64(out, 64);
-    out_u64(out, 0);
-    out_u32(out, 0);
-    out_u16(out, 64);
-    out_u16(out, 56);
-    out_u16(out, 1);
-    out_u16(out, 0);
-    out_u16(out, 0);
-    out_u16(out, 0);
-    out_u32(out, 1);
-    out_u32(out, 5);
-    out_u64(out, 0);
-    out_u64(out, base);
-    out_u64(out, base);
-    out_u64(out, file_sz);
-    out_u64(out, file_sz);
-    out_u64(out, 4096);
-    out_zeros(out, code_off - out.len);
-    out_copy_bytes(out, a.code, a.code_len);
-    out_copy_bytes(out, a.rodata, a.rodata_len);
+    out_byte(out, 2); out_byte(out, 1); out_byte(out, 1); out_zeros(out, 9);
+    out_u16(out, 2); out_u16(out, 183); out_u32(out, 1);
+    out_u64(out, base + text_off + a.entry_off);
+    out_u64(out, 64); out_u64(out, 0); out_u32(out, 0);
+    out_u16(out, 64); out_u16(out, 56); out_u16(out, 3);
+    out_u16(out, 0); out_u16(out, 0); out_u16(out, 0);
+    elf_emit_phdr(out, 5, text_off, base + text_off, text_sz, text_sz);
+    elf_emit_phdr(out, 4, ro_off, base + ro_off, ro_sz, ro_sz);
+    elf_emit_phdr(out, 6, bss_off, base + bss_off, 0, bss_msz);
+    out_zeros(out, text_off - out.len);
+    out_copy_bytes(out, a.code, text_sz);
+    out_zeros(out, ro_off - out.len);
+    if (a.rodata_len > 0) { out_copy_bytes(out, a.rodata, a.rodata_len); }
+    else { out_byte(out, 0); }
+}
+
+void fmt_emit_elf64_arm64(struct Arm64* a, struct Out* out) {
+    fmt_emit_elf64_arm64_at(a, out, 4194304);
+}
+
+void fmt_emit_krumpyos_elf_arm64(struct Arm64* a, struct Out* out) {
+    fmt_emit_elf64_arm64_at(a, out, 1342177280);
 }

@@ -340,6 +340,10 @@ int punct_width(int kind) {
 
 int lex_punct(struct Tokens* tokens, u8* source, int len, int at, int file) {
     let value = (int)source[at];
+    if (value == 46 && byte_at(source, len, at + 1) == 46) {
+        token_push(tokens, 65, at, at + 2, 0, file);
+        return at + 2;
+    }
     let kind = punct_single(value);
     if (kind < 0) {
         kind = punct_pair(value, byte_at(source, len, at + 1), byte_at(source, len, at + 2));

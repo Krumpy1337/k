@@ -197,6 +197,53 @@ void lint_maybe_count_guard(struct Linter* l, int sid, int depth) {
     }
 }
 
+bool lint_is_valid_range_bound(struct Linter* l, int fid, int rhs) {
+    let ast = l.ast;
+    let rk = (int)ast.expr_kind[rhs];
+    if (rk == 1) { return true; }
+    if (rk == 8) {
+        let op = (int)ast.expr_a[rhs];
+        if (op == 22 || op == 23 || op == 24) {
+            return lint_is_valid_bound(l, fid, (int)ast.expr_b[rhs]) || (int)ast.expr_kind[(int)ast.expr_b[rhs]] == 1;
+        }
+    }
+    return lint_is_valid_bound(l, fid, rhs);
+}
+
+void lint_check_for_range(struct Linter* l, int fid, bool is_main, int sid, int depth) {
+    let ast = l.ast;
+    let re = (int)ast.stmt_a[sid];
+    let tok = (int)ast.stmt_tok[sid];
+    lint_scan_expr(l, fid, is_main, (int)ast.expr_a[re]);
+    lint_scan_expr(l, fid, is_main, (int)ast.expr_b[re]);
+    if (lint_is_valid_range_bound(l, fid, (int)ast.expr_b[re]) == false) {
+        lint_report(l, (int)l.tokens.file[tok], (int)l.tokens.start[tok], "for-range bound must be constant, parameter, limits.k call, or `.len`/`.cap`");
+    }
+    if ((int)ast.stmt_c[sid] >= 0) { lint_st_push(l, (int)ast.stmt_c[sid], depth + 1); }
+    lint_st_push(l, (int)ast.stmt_b[sid], depth + 1);
+}
+
+void lint_check_stmt_hi(struct Linter* l, int fid, bool is_main, int sid, int depth, int k) {
+    let ast = l.ast;
+    if (k == 11) {
+        if ((int)ast.stmt_b[sid] >= 0) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_b[sid]); }
+        lint_st_push(l, (int)ast.stmt_c[sid], depth + 1);
+        lint_st_push(l, (int)ast.stmt_d[sid], depth + 1);
+        lint_st_push(l, (int)ast.stmt_a[sid], depth + 1);
+        return;
+    }
+    if (k == 12) {
+        lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]);
+        lint_st_push(l, (int)ast.stmt_b[sid], depth + 1);
+        return;
+    }
+    if (k == 13) {
+        if ((int)ast.stmt_b[sid] == 0) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]); }
+        return;
+    }
+    lint_check_for_range(l, fid, is_main, sid, depth);
+}
+
 void lint_check_stmt(struct Linter* l, int fid, bool is_main, int sid, int depth) {
     let ast = l.ast;
     let k = (int)ast.stmt_kind[sid];
@@ -204,7 +251,7 @@ void lint_check_stmt(struct Linter* l, int fid, bool is_main, int sid, int depth
         let tok = (int)ast.stmt_tok[sid];
         lint_report(l, (int)l.tokens.file[tok], (int)l.tokens.start[tok], "block nesting depth exceeds 3");
     }
-    if (k == 1) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]); return; }
+    if (k == 1 || k == 6) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]); return; }
     if (k == 2) { return; }
     if (k == 3) {
         lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]);
@@ -224,7 +271,6 @@ void lint_check_stmt(struct Linter* l, int fid, bool is_main, int sid, int depth
         lint_st_push(l, (int)ast.stmt_b[sid], depth + 1);
         return;
     }
-    if (k == 6) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]); return; }
     if (k == 7) {
         let eid = (int)ast.stmt_a[sid];
         lint_scan_expr(l, fid, is_main, eid);
@@ -236,20 +282,8 @@ void lint_check_stmt(struct Linter* l, int fid, bool is_main, int sid, int depth
         }
         return;
     }
-    if (k == 11) {
-        if ((int)ast.stmt_b[sid] >= 0) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_b[sid]); }
-        lint_st_push(l, (int)ast.stmt_c[sid], depth + 1);
-        lint_st_push(l, (int)ast.stmt_d[sid], depth + 1);
-        lint_st_push(l, (int)ast.stmt_a[sid], depth + 1);
-        return;
-    }
-    if (k == 12) {
-        lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]);
-        lint_st_push(l, (int)ast.stmt_b[sid], depth + 1);
-        return;
-    }
-    if (k == 13) {
-        if ((int)ast.stmt_b[sid] == 0) { lint_scan_expr(l, fid, is_main, (int)ast.stmt_a[sid]); }
+    if (k >= 11) {
+        lint_check_stmt_hi(l, fid, is_main, sid, depth, k);
         return;
     }
     if (k >= 9) {
