@@ -310,6 +310,15 @@ void p_parse_top_decl(struct Parser* p) {
         return;
     }
     if (k == 0) {
+        if (p_tok_is(p, p.pos, "import")) {
+            p.pos = p.pos + 1;
+            if (p_expect(p, 3, "expected string path after import") == false) {
+                return;
+            }
+            let ok = p_expect(p, 39, "expected ';' after import path");
+            assert(ok || !ok);
+            return;
+        }
         if (p_tok_is(p, p.pos, "const")) {
             p_parse_const_decl(p);
             return;

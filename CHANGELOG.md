@@ -4,6 +4,9 @@ All notable changes to K will be recorded here. The project is pre-1.0, so synta
 
 ## Unreleased
 
+- **AArch64 backend (`aarch64-apple-darwin` & `aarch64-unknown-linux-gnu`):** Added `compiler/backend/arm64/` (`arm64_enc.k`, `arm64_emit.k`) and `compiler/format/fmt_macho.k` lowering directly from `compiler/ir/` SSA IR to native Apple Silicon Mach-O64 and ARM64 Linux ELF64 executables.
+- **Module `import` & `std/` library:** Added `import "path.k";` with relative/CWD resolution and deduplication plus a zero-GC `std/` (`std/limits.k`, `std/mem.k`, `std/str.k`, `std/io.k`).
+- **One-command `k run` & `match` control flow:** Added `k run <srcs...>` (compile and execute in one command) and `match (x) { case ...: _: ... }` syntax.
 - **Functional SSA IR middle-end (`compiler/ir/`):** Added a fixed-arena, target-independent SSA IR (`ir_core.k`, `ir_lower.k`, `ir_opt.k`) with `k debug ir <srcs...>`, block-local store-to-load forwarding, algebraic simplification, constant folding, common subexpression elimination (CSE), and dead-instruction elimination (DCE).
 - **Opt-in `pure` functions:** Added `pure` function qualifier enforced in `sema_check.k` (rejects global/pointer mutation and impure calls/intrinsics while allowing `assert`).
 - **x86-64 optimizer pass:** Added unused-function dead-code elimination (`x64_opt.k`), register-direct binary ops, x86 SIB indexed loads/stores, fused `cmp + jcc` branches, loop-weighted/sub-64-bit/leaf register allocation, and small leaf-function inlining (~3.4x faster loop throughput, ~1.8x faster than MSVC `/Od`).

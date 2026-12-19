@@ -41,7 +41,30 @@ int driver_lex_all(struct Tokens* tokens, struct Files* files, struct Out* err) 
     return 1;
 }
 
+int driver_emit_arm64(struct Arena* arena, struct Ast* ast, struct Files* files, struct Out* out, struct Out* err, int target) {
+    struct Ir ir;
+    ir_init(&ir, arena, ast, files);
+    ir_lower_all(&ir);
+    ir_opt_all(&ir);
+    struct Arm64 a;
+    a64_init(&a, arena, &ir, err, target);
+    a64_emit_all(&a);
+    if (a.main_fn < 0) {
+        out_text(err, "error: missing `main` function for arm64 build\n");
+        return 1;
+    }
+    if (target == 4) {
+        fmt_emit_macho64_arm64(&a, out);
+        return a.had_error;
+    }
+    fmt_emit_elf64_arm64(&a, out);
+    return a.had_error;
+}
+
 int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* out, struct Out* err, int target, int trace) {
+    if (target == 4 || target == 5) {
+        return driver_emit_arm64(arena, ast, files, out, err, target);
+    }
     struct X64 x;
     x64_init(&x, arena, ast, tokens, files, err, target);
     x.trace_enabled = trace;
@@ -109,7 +132,101 @@ int driver_dispatch(struct Arena* arena, struct Ast* ast, struct Tokens* tokens,
     return cg.had_error;
 }
 
+int driver_copy_dir(struct Files* files, int fid, u8* out) {
+    let ps = (int)files.path_start[fid];
+    let pl = (int)files.path_len[fid];
+    let last_sep = -1;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if (i >= pl) {
+            if (last_sep < 0) { return 0; }
+            return last_sep + 1;
+        }
+        let c = (int)files.paths[ps + i];
+        out[i] = (u8)c;
+        if (c == 47 || c == 92) { last_sep = i; }
+        i += 1;
+    }
+    fail_steps("driver copy dir", limit_message_bytes());
+    return 0;
+}
+
+void driver_load_import(struct Files* files, int fid, u8* src, int start, int len, u8* scratch) {
+    let dlen = driver_copy_dir(files, fid, scratch);
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if (i >= len) {
+            if (dlen > 0 && file_load_path(files, scratch, dlen + len) >= 0) { return; }
+            if (file_load_path(files, (u8*)((int)src + start), len) >= 0) { return; }
+            fail_read((u8*)((int)src + start), len);
+            return;
+        }
+        if (dlen + i < 250) { scratch[dlen + i] = src[start + i]; }
+        i += 1;
+    }
+    fail_steps("driver load import", limit_message_bytes());
+}
+
+int driver_scan_import_line(struct Files* files, int fid, u8* src, int slen, int pos, u8* scratch) {
+    if (pos + 8 >= slen) { return pos + 1; }
+    if (bytes_equal_text(src, pos, 8, "import \"", 9) == false) { return pos + 1; }
+    let s0 = pos + 8;
+    let e = s0;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if (e >= slen) { return e; }
+        if ((int)src[e] == 34) {
+            driver_load_import(files, fid, src, s0, e - s0, scratch);
+            return e + 1;
+        }
+        e += 1;
+    }
+    fail_steps("driver scan import", limit_message_bytes());
+    return slen;
+}
+
+void driver_scan_file_imports(struct Files* files, int fid, u8* scratch) {
+    let src = file_source(files, fid);
+    let slen = file_length(files, fid);
+    let pos = 0;
+    let at_sol = 1;
+    let steps = 0;
+    while (steps < limit_source_bytes()) {
+        steps += 1;
+        if (pos >= slen) { return; }
+        if (at_sol != 0 && (int)src[pos] == 105) {
+            pos = driver_scan_import_line(files, fid, src, slen, pos, scratch);
+            at_sol = 0;
+        } else {
+            let c = (int)src[pos];
+            at_sol = 0;
+            if (c == 10) { at_sol = 1; }
+            pos += 1;
+        }
+    }
+    fail_steps("driver scan file imports", limit_source_bytes());
+}
+
+void driver_resolve_imports(struct Arena* arena, struct Files* files) {
+    let scratch = arena_bytes(arena, 256);
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_source_files()) {
+        steps += 1;
+        if (i >= files.len) { return; }
+        driver_scan_file_imports(files, i, scratch);
+        i += 1;
+    }
+    fail_steps("driver resolve imports", limit_source_files());
+}
+
 int driver_run(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int target, int emit_asm) {
+    driver_resolve_imports(arena, files);
     struct Tokens tokens;
     tokens_init(&tokens, arena);
     if (driver_lex_all(&tokens, files, err) != 0) {

@@ -191,10 +191,20 @@ void x_rt_linux_write_file(struct X64* x) {
     x_epilogue(x);
 }
 
+void x_rt_linux_dl(struct X64* x) {
+    x.rt_pos[8] = (u64)x.code_len;
+    x_mov_ri32(x, 0, 0);
+    x_u8(x, 195);
+    x.rt_pos[9] = (u64)x.code_len;
+    x_mov_ri32(x, 0, 0);
+    x_u8(x, 195);
+}
+
 void x_emit_linux_runtime(struct X64* x) {
     x_rt_linux_start(x);
     x_rt_linux_simple(x);
     x_rt_linux_argv(x);
     x_rt_linux_read_file(x);
     x_rt_linux_write_file(x);
+    x_rt_linux_dl(x);
 }

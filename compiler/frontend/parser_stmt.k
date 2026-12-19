@@ -321,7 +321,7 @@ bool p_try_kw_stmt(struct Parser* p) {
         p_parse_for_head(p);
         return true;
     }
-    if (p_tok_is(p, p.pos, "switch")) {
+    if (p_tok_is(p, p.pos, "switch") || p_tok_is(p, p.pos, "match")) {
         p_parse_switch_head(p);
         return true;
     }
@@ -335,7 +335,7 @@ bool p_try_kw_stmt(struct Parser* p) {
         }
         return true;
     }
-    if (p_tok_is(p, p.pos, "default")) {
+    if (p_tok_is(p, p.pos, "default") || p_tok_is(p, p.pos, "_")) {
         let dtok = p.pos;
         p.pos = p.pos + 1;
         if (p_expect(p, 58, "expected ':' after default")) {

@@ -5,6 +5,8 @@ extern int k_rt_read_file(int path, int path_len, int buf, int cap);
 extern int k_rt_write_file(int path, int path_len, int buf, int len);
 extern int k_rt_write(int fd, int buf, int len);
 extern void k_rt_exit(int code);
+extern int k_rt_dlopen(int name);
+extern int k_rt_dlsym(int lib, int name);
 
 struct Out {
     u8* bytes;
@@ -219,6 +221,69 @@ int arg_load(struct Files* files, int index) {
 bool arg_is(struct Files* files, int index, char* word) {
     let count = arg_load(files, index);
     return bytes_equal_text(files.paths, files.paths_len, count, word, count + 1);
+}
+
+bool bytes_equal_bytes(u8* a, int a0, u8* b, int b0, int count) {
+    let at = 0;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if (at >= count) { return true; }
+        if ((int)a[a0 + at] != (int)b[b0 + at]) { return false; }
+        at += 1;
+    }
+    fail_steps("bytes eq", limit_message_bytes());
+    return false;
+}
+
+bool file_has_path(struct Files* files, u8* path, int plen) {
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_source_files()) {
+        steps += 1;
+        if (i >= files.len) { return false; }
+        if ((int)files.path_len[i] == plen) {
+            if (bytes_equal_bytes(files.paths, (int)files.path_start[i], path, 0, plen)) {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    fail_steps("file has path", limit_source_files());
+    return false;
+}
+
+void io_copy_bytes(u8* dst, int d0, u8* src, int count) {
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if (i >= count) { return; }
+        dst[d0 + i] = src[i];
+        i += 1;
+    }
+    fail_steps("io copy bytes", limit_message_bytes());
+}
+
+int file_load_path(struct Files* files, u8* path, int plen) {
+    if (file_has_path(files, path, plen)) { return 0; }
+    if (files.len >= files.cap) { fail_capacity("source files", files.cap); }
+    if (files.paths_len + plen >= files.paths_cap) { fail_capacity("path bytes", files.paths_cap); }
+    let pstart = files.paths_len;
+    io_copy_bytes(files.paths, pstart, path, plen);
+    let free = files.bytes_cap - files.bytes_len;
+    let target = (int)files.bytes + files.bytes_len;
+    let read = k_rt_read_file((int)files.paths + pstart, plen, target, free);
+    if (read < 0) { return -1; }
+    let id = files.len;
+    files.path_start[id] = (u64)pstart;
+    files.path_len[id] = (u64)plen;
+    files.source_start[id] = (u64)files.bytes_len;
+    files.source_len[id] = (u64)read;
+    files.paths_len = pstart + plen;
+    files.bytes_len += read;
+    files.len = id + 1;
+    return id;
 }
 
 int file_load(struct Files* files, int index) {

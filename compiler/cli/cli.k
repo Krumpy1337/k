@@ -213,6 +213,10 @@ int parse_target_arg(struct Files* files, int index) {
     if (arg_is(files, index, "windows-x86_64")) { return 2; }
     if (arg_is(files, index, "x86_64-uefi")) { return 3; }
     if (arg_is(files, index, "uefi-x86_64")) { return 3; }
+    if (arg_is(files, index, "aarch64-apple-darwin")) { return 4; }
+    if (arg_is(files, index, "arm64-macos")) { return 4; }
+    if (arg_is(files, index, "aarch64-unknown-linux-gnu")) { return 5; }
+    if (arg_is(files, index, "aarch64-linux")) { return 5; }
     return -1;
 }
 
@@ -408,8 +412,52 @@ int command_debug(struct Arena* arena, struct Files* files, struct Out* out, str
     return command_compile_from(arena, files, out, err, argc, 2, 7);
 }
 
+int command_run_exec(struct Out* out, int is_win, int h_crt) {
+    if (is_win != 0) {
+        let p = ".k_run.exe";
+        if (out_write_file(out, (u8*)p, 10) < 0) {
+            write_text(2, "error: cannot write .k_run.exe\n");
+            return 1;
+        }
+        let sys_fn = k_rt_dlsym(h_crt, (int)"system");
+        if (sys_fn == 0) { return 1; }
+        let rc = (int)call_fn((u64)sys_fn, (u64)p, (u64)0, (u64)0, (u64)0);
+        return rc;
+    }
+    let lp = ".k_run";
+    if (out_write_file(out, (u8*)lp, 6) < 0) {
+        write_text(2, "error: cannot write .k_run\n");
+        return 1;
+    }
+    write_text(1, "built .k_run\n");
+    return 0;
+}
+
+int command_run(struct Arena* arena, struct Files* files, struct Out* out, struct Out* err, int argc) {
+    let i = 2;
+    let steps = 0;
+    while (steps < limit_source_files()) {
+        steps += 1;
+        if (i >= argc) {
+            let h_crt = k_rt_dlopen((int)"msvcrt.dll");
+            let is_win = 0;
+            let target = 0;
+            if (h_crt != 0) { is_win = 1; target = 2; }
+            let rc = driver_run(arena, files, out, err, target, 2);
+            out_flush(err);
+            if (rc != 0) { return rc; }
+            return command_run_exec(out, is_win, h_crt);
+        }
+        let fid = file_load(files, i);
+        if (fid < 0) { return 1; }
+        i += 1;
+    }
+    fail_steps("cli run args", limit_source_files());
+    return 1;
+}
+
 int fail_usage() {
-    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k lint <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target] | k debug [tokens|ast|ir|asm|trace] <srcs...> [-o <out>] [target]\n");
+    write_text(2, "error: usage: k lex <file> | k check <srcs...> | k lint <srcs...> | k run <srcs...> | k compile <srcs...> -o <out.s> [target] | k build <srcs...> -o <exe> [target] | k debug [tokens|ast|ir|asm|trace] <srcs...> [-o <out>] [target]\n");
     return 2;
 }
 
@@ -444,6 +492,11 @@ int cli_run(int base) {
     if (arg_is(&files, 1, "build")) {
         if (argc >= 5) {
             return command_compile(&arena, &files, &out, &err, argc, 2);
+        }
+    }
+    if (arg_is(&files, 1, "run")) {
+        if (argc >= 3) {
+            return command_run(&arena, &files, &out, &err, argc);
         }
     }
     if (arg_is(&files, 1, "debug")) {

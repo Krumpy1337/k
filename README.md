@@ -2,7 +2,7 @@
 
 K is a standalone, self-hosted systems programming language built alongside [KrumpyOS](https://github.com/Krumpy1337/KrumpyOS).
 
-The K compiler is written in **35 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, includes a **fixed-arena functional SSA IR middle-end**, and emits **native Linux x86-64 ELF64, Windows x86-64 PE32+ (`.exe`), UEFI `BOOTX64.EFI`, and freestanding KrumpyOS kernel ELF64 binaries directly** with **zero external assembler, linker, or libc dependencies**.
+The K compiler is written in **38 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, includes a **fixed-arena functional SSA IR middle-end**, and emits **native x86-64 (Linux ELF64, Windows PE32+, UEFI `BOOTX64.EFI`, freestanding KrumpyOS ELF64) and AArch64 (Apple Silicon Mach-O64, Linux ARM64 ELF64) binaries directly** with **zero external assembler, linker, or libc dependencies**.
 
 ## Quick start
 
@@ -33,6 +33,7 @@ See [docs/install.md](docs/install.md) for install, uninstall, and cross-compila
 k lex <file.k>
 k check <sources...>
 k lint <sources...>
+k run <sources...>
 k build <sources...> -o <output-exe> [target]
 k compile <sources...> -o <output.s> [target]
 k debug [tokens|ast|ir|asm|trace] <sources...> [-o <out>] [target]
@@ -52,7 +53,8 @@ k debug [tokens|ast|ir|asm|trace] <sources...> [-o <out>] [target]
 - `x86_64-windows` (`windows-x86_64`): Microsoft x64 ABI, direct standalone PE32+ `.exe` (`kernel32.dll`-only) or `.s`
 - `x86_64-unknown-uefi`: UEFI PE32+ `BOOTX64.EFI` application target
 - `x86_64-krumpyos` (`krumpyos-x86_64`): freestanding kernel ELF64 target with hardware intrinsics (`inb`/`outb`/`inw`/`outw`/`inl`/`outl`, `cli`/`sti`/`hlt`/`pause`, CR0-CR4, `lgdt`/`lidt`/`sidt`/`ltr`/`invlpg`, `rdmsr`/`wrmsr`, `cpuid_eax`, `rdtsc`, `xchg64`/`cmpxchg64`), `interrupt` handlers (`iretq`), `packed` and `align(N)` structs, and COM1 (`0x3F8`) serial `print()`/`assert()`
-- `aarch64` (Apple Silicon / Linux): planned next on top of the target-independent SSA IR in `compiler/ir/`
+- `aarch64-apple-darwin` (`arm64-macos`): Apple Silicon Mach-O64 executable lowered directly from `compiler/ir/` SSA IR
+- `aarch64-unknown-linux-gnu` (`aarch64-linux`): ARM64 Linux static ELF64 executable lowered directly from `compiler/ir/` SSA IR
 
 ## Language & optimizer features
 
