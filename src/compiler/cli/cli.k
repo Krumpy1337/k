@@ -222,6 +222,9 @@ int parse_target_arg(struct Files* files, int index) {
     if (arg_is(files, index, "uefi-aarch64")) { return 6; }
     if (arg_is(files, index, "aarch64-krumpyos")) { return 7; }
     if (arg_is(files, index, "krumpyos-aarch64")) { return 7; }
+    if (arg_is(files, index, "x86_64-kos")) { return 8; }
+    if (arg_is(files, index, "kos-x86_64")) { return 8; }
+    if (arg_is(files, index, "x86_64-krumpyos-user")) { return 8; }
     return -1;
 }
 

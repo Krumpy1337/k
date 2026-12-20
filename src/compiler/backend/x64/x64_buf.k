@@ -16,12 +16,17 @@ struct X64 {
     int loop_cond_lbl;
     int loop_end_lbl;
     int used_callee_mask;
+    int used_xmm_mask;
+    int xmm_save_off;
+    int ro_f64_len;
     int inline_marked;
     int ra_nonleaf;
     int inl_fid;
     int inl_base_depth;
     int cur_frame;
     int cur_out_bytes;
+    int fn_has_intrin;
+    int fn_has_call;
 
     u8* code;
     int code_len;
@@ -51,9 +56,14 @@ struct X64 {
     int sk_len;
 
     u8* local_reg;
+    u8* local_xmm;
     u64* local_slot;
     u8* local_addr;
     u64* local_uses;
+    u32* local_first;
+    u32* local_last;
+    u64* ro_f64_bits;
+    u32* ro_f64_off;
     u32* val_use;
     u8* val_skip;
     u32* val_slot;
@@ -61,6 +71,7 @@ struct X64 {
     u64* blk_next;
     u64* blk_slot;
     u32* blk_weight;
+    u32* blk_start;
     u64* arg_vals;
 
     u64* fn_inline;
@@ -82,6 +93,9 @@ void x64_init_tables(struct X64* x, struct Arena* arena) {
     x.rodata_cap = limit_rodata_bytes();
     x.rodata = arena_bytes(arena, x.rodata_cap);
     x.rodata_len = 0;
+    x.ro_f64_bits = arena_words(arena, 64);
+    x.ro_f64_off = arena_u32s(arena, 64);
+    x.ro_f64_len = 0;
 
     x.label_pos = arena_words(arena, limit_labels());
     x.fn_pos = arena_words(arena, limit_functions());
@@ -122,6 +136,8 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.loop_cond_lbl = -1;
     x.loop_end_lbl = -1;
     x.used_callee_mask = 0;
+    x.used_xmm_mask = 0;
+    x.xmm_save_off = 0;
     x.inline_marked = 0;
     x.ra_nonleaf = 0;
     x.inl_fid = -1;
@@ -129,12 +145,17 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
 
     x.cur_frame = 0;
     x.cur_out_bytes = 0;
+    x.fn_has_intrin = 0;
+    x.fn_has_call = 0;
     x64_init_tables(x, arena);
 
     x.local_reg = arena_bytes(arena, limit_locals());
+    x.local_xmm = arena_bytes(arena, limit_locals());
     x.local_slot = arena_words(arena, limit_locals());
     x.local_addr = arena_bytes(arena, limit_locals());
     x.local_uses = arena_words(arena, limit_locals());
+    x.local_first = arena_u32s(arena, limit_locals());
+    x.local_last = arena_u32s(arena, limit_locals());
     x.val_use = arena_u32s(arena, limit_ir_insts());
     x.val_skip = arena_bytes(arena, limit_ir_insts());
     x.val_slot = arena_u32s(arena, limit_ir_insts());
@@ -142,6 +163,7 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.blk_next = arena_words(arena, limit_ir_blocks());
     x.blk_slot = arena_words(arena, limit_ir_blocks());
     x.blk_weight = arena_u32s(arena, limit_ir_blocks());
+    x.blk_start = arena_u32s(arena, limit_ir_blocks());
     x.arg_vals = arena_words(arena, 8);
 
     let ec = limit_eval_stack();
@@ -317,12 +339,60 @@ int x_ro_assert_msg(struct X64* x, int tok) {
     return off;
 }
 
+int x_intern_ro_u64(struct X64* x, int bits) {
+    let i = 0;
+    for (_ in 0..64) {
+        if (i >= x.ro_f64_len) { break; }
+        if (x.ro_f64_bits[i] == (u64)bits) { return (int)x.ro_f64_off[i]; }
+        i += 1;
+    }
+    for (_ in 0..8) {
+        if ((x.rodata_len & 7) == 0) { break; }
+        x_ro_u8(x, 0);
+    }
+    let off = x.rodata_len;
+    let v = (u64)bits;
+    for (b in 0..8) {
+        x_ro_u8(x, (int)((v >> (u64)(b * 8)) & (u64)255));
+    }
+    if (x.ro_f64_len < 64) {
+        x.ro_f64_bits[x.ro_f64_len] = (u64)bits;
+        x.ro_f64_off[x.ro_f64_len] = (u32)off;
+        x.ro_f64_len += 1;
+    }
+    return off;
+}
+
 int x_ro_trace_msg(struct X64* x, char* prefix, int ff, int fs, int fe) {
     let off = x.rodata_len;
     x_ro_text(x, prefix);
     x_ro_span(x, file_source(x.files, ff), fs, fe, fe - fs + 1);
     x_ro_u8(x, 10);
     x_ro_u8(x, 0);
+    return off;
+}
+
+int x_intern_ro_u64(struct X64* x, int bits) {
+    let i = 0;
+    for (_ in 0..64) {
+        if (i >= x.ro_f64_len) { break; }
+        if (x.ro_f64_bits[i] == (u64)bits) { return (int)x.ro_f64_off[i]; }
+        i += 1;
+    }
+    for (_ in 0..8) {
+        if ((x.rodata_len & 7) == 0) { break; }
+        x_ro_u8(x, 0);
+    }
+    let off = x.rodata_len;
+    let v = (u64)bits;
+    for (b in 0..8) {
+        x_ro_u8(x, (int)((v >> (u64)(b * 8)) & (u64)255));
+    }
+    if (x.ro_f64_len < 64) {
+        x.ro_f64_bits[x.ro_f64_len] = (u64)bits;
+        x.ro_f64_off[x.ro_f64_len] = (u32)off;
+        x.ro_f64_len += 1;
+    }
     return off;
 }
 

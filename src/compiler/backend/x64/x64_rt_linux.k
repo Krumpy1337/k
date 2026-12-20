@@ -100,11 +100,16 @@ void x_rt_linux_read_file(struct X64* x) {
     x_mov_rr(x, 0, 2); x_mov_rbp_store(x, 8, -4104);
     x_mov_rr(x, 0, 1); x_mov_rbp_store(x, 8, -4112);
     x_rt_linux_copy_path(x);
-    x_mov_ri64(x, 7, -100);
-    x_lea_rbp(x, 6, -4096);
-    x_u8(x, 49); x_u8(x, 210);
-    x_u8(x, 77); x_u8(x, 49); x_u8(x, 210);
-    x_mov_ri32(x, 0, 257);
+    if (x.target == 8) {
+        x_lea_rbp(x, 7, -4096);
+        x_u8(x, 49); x_u8(x, 246);
+        x_mov_ri32(x, 0, 2);
+    } else {
+        x_mov_ri64(x, 7, -100);
+        x_lea_rbp(x, 6, -4096);
+        x_u8(x, 49); x_u8(x, 210);
+        x_mov_ri32(x, 0, 257);
+    }
     x_syscall(x);
     x_u8(x, 72); x_u8(x, 133); x_u8(x, 192);
     x_u8(x, 15); x_u8(x, 136); x_add_fix(x, x.code_len, 1, l_ret); x_u32(x, 0);
@@ -150,11 +155,17 @@ void x_rt_linux_write_file(struct X64* x) {
     x_mov_rr(x, 0, 2); x_mov_rbp_store(x, 8, -4104);
     x_mov_rr(x, 0, 1); x_mov_rbp_store(x, 8, -4112);
     x_rt_linux_copy_path(x);
-    x_mov_ri64(x, 7, -100);
-    x_lea_rbp(x, 6, -4096);
-    x_mov_ri32(x, 2, 577);
-    x_mov_ri32(x, 10, 493);
-    x_mov_ri32(x, 0, 257);
+    if (x.target == 8) {
+        x_lea_rbp(x, 7, -4096);
+        x_mov_ri32(x, 6, 65);
+        x_mov_ri32(x, 0, 2);
+    } else {
+        x_mov_ri64(x, 7, -100);
+        x_lea_rbp(x, 6, -4096);
+        x_mov_ri32(x, 2, 577);
+        x_mov_ri32(x, 10, 493);
+        x_mov_ri32(x, 0, 257);
+    }
     x_syscall(x);
     x_u8(x, 72); x_u8(x, 133); x_u8(x, 192);
     x_u8(x, 15); x_u8(x, 136); x_add_fix(x, x.code_len, 1, l_ret); x_u32(x, 0);
@@ -197,6 +208,15 @@ void x_rt_linux_dl(struct X64* x) {
     x_u8(x, 195);
     x.rt_pos[9] = (u64)x.code_len;
     x_mov_ri32(x, 0, 0);
+    x_u8(x, 195);
+    x.rt_pos[10] = (u64)x.code_len;
+    x_mov_rr(x, 0, 7);
+    x_mov_rr(x, 7, 6);
+    x_mov_rr(x, 6, 2);
+    x_mov_rr(x, 2, 1);
+    x_mov_rr(x, 10, 8);
+    x_mov_rr(x, 8, 9);
+    x_syscall(x);
     x_u8(x, 195);
 }
 

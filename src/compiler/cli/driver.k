@@ -61,7 +61,7 @@ int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* toke
     ir_init(&ir, arena, ast, files);
     ir_lower_all(&ir);
     if (trace == 0) { ir_opt_all(&ir); }
-    if (target >= 4) {
+    if (target >= 4 && target <= 7) {
         return driver_emit_arm64(arena, &ir, tokens, out, err, target);
     }
     struct X64 x;
@@ -85,6 +85,11 @@ int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* toke
     if (target == 1) {
         x_emit_krumpyos_runtime(&x);
         fmt_emit_krumpyos_elf(&x, out);
+        return x.had_error;
+    }
+    if (target == 8) {
+        x_emit_linux_runtime(&x);
+        fmt_emit_kos_user_elf64(&x, out);
         return x.had_error;
     }
     x_emit_linux_runtime(&x);

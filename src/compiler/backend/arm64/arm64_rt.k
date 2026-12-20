@@ -248,6 +248,15 @@ void a64_emit_all_runtime(struct Arm64* a) {
         a64_u32(a, (u32)0xD65F03C0);
         a.rt_pos[9] = a.rt_pos[8];
     }
+    a.rt_pos[10] = (u64)a.code_len;
+    if (a.target == 4) { a64_mov_rr(a, 16, 0); } else { a64_mov_rr(a, 8, 0); }
+    a64_mov_rr(a, 0, 1);
+    a64_mov_rr(a, 1, 2);
+    a64_mov_rr(a, 2, 3);
+    a64_mov_rr(a, 3, 4);
+    a64_mov_rr(a, 4, 5);
+    if (a.target == 4) { a64_svc(a, 128); } else { a64_svc(a, 0); }
+    a64_u32(a, (u32)0xD65F03C0);
     if (a.target == 6) {
         a.entry_off = (int)a.fn_pos[a.main_fn];
         return;

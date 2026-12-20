@@ -21,6 +21,10 @@ void x_rt_win_entry_and_simple(struct X64* x) {
     x_sub_ri32(x, 4, 40);
     x_call_iat(x, 8);
 
+    x.rt_pos[10] = (u64)x.code_len;
+    x_mov_ri64(x, 0, -1);
+    x_u8(x, 195);
+
     x.rt_pos[7] = (u64)x.code_len;
     x_sub_ri32(x, 4, 40);
     x_mov_rr(x, 8, 2);

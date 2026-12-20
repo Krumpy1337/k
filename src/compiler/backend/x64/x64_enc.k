@@ -550,24 +550,30 @@ void x_epilogue(struct X64* x) {
     x_u8(x, 195);
 }
 
-void x_prologue_saved(struct X64* x, int frame, int mask) {
-    x_prologue(x, frame);
-    if (mask == 0) {
+void x_prologue_saved(struct X64* x, int frame, int mask, int out_bytes, int elide_frame) {
+    if (elide_frame != 0) {
         return;
     }
+    x_prologue(x, frame);
     let n = 0;
     if ((mask & 1) != 0) { x_push_r(x, 3); n = n + 1; }
     if ((mask & 2) != 0) { x_push_r(x, 12); n = n + 1; }
     if ((mask & 4) != 0) { x_push_r(x, 13); n = n + 1; }
     if ((mask & 8) != 0) { x_push_r(x, 14); n = n + 1; }
     if ((mask & 16) != 0) { x_push_r(x, 15); n = n + 1; }
-    if ((n & 1) != 0) {
-        x_sub_ri32(x, 4, 8);
-    }
+    if ((mask & 32) != 0) { x_push_r(x, 6); n = n + 1; }
+    if ((mask & 64) != 0) { x_push_r(x, 7); n = n + 1; }
+    let extra = out_bytes;
+    if ((n & 1) != 0) { extra = extra + 8; }
+    if (extra > 0) { x_sub_ri32(x, 4, extra); }
     x.last_push_rax = -1;
 }
 
-void x_epilogue_saved(struct X64* x, int frame, int mask) {
+void x_epilogue_saved(struct X64* x, int frame, int mask, int elide_frame) {
+    if (elide_frame != 0) {
+        x_u8(x, 195);
+        return;
+    }
     if (mask != 0) {
         let n = 0;
         if ((mask & 1) != 0) { n = n + 1; }
@@ -575,7 +581,11 @@ void x_epilogue_saved(struct X64* x, int frame, int mask) {
         if ((mask & 4) != 0) { n = n + 1; }
         if ((mask & 8) != 0) { n = n + 1; }
         if ((mask & 16) != 0) { n = n + 1; }
+        if ((mask & 32) != 0) { n = n + 1; }
+        if ((mask & 64) != 0) { n = n + 1; }
         x_lea_rbp(x, 4, 0 - (frame + n * 8));
+        if ((mask & 64) != 0) { x_pop_r(x, 7); }
+        if ((mask & 32) != 0) { x_pop_r(x, 6); }
         if ((mask & 16) != 0) { x_pop_r(x, 15); }
         if ((mask & 8) != 0) { x_pop_r(x, 14); }
         if ((mask & 4) != 0) { x_pop_r(x, 13); }
@@ -583,4 +593,111 @@ void x_epilogue_saved(struct X64* x, int frame, int mask) {
         if ((mask & 1) != 0) { x_pop_r(x, 3); }
     }
     x_epilogue(x);
+}
+
+void x_movapd_xx(struct X64* x, int dst, int src) {
+    if (dst == src) { return; }
+    x_u8(x, 102);
+    x_rex_opt(x, dst, src);
+    x_u8(x, 15);
+    x_u8(x, 40);
+    x_u8(x, 192 + ((dst & 7) * 8) + (src & 7));
+}
+
+void x_xorpd_xx(struct X64* x, int dst, int src) {
+    x_u8(x, 102);
+    x_rex_opt(x, dst, src);
+    x_u8(x, 15);
+    x_u8(x, 87);
+    x_u8(x, 192 + ((dst & 7) * 8) + (src & 7));
+}
+
+void x_movq_xmm_r(struct X64* x, int xmm, int gpr) {
+    x_u8(x, 102);
+    x_rex(x, 1, xmm, gpr);
+    x_u8(x, 15);
+    x_u8(x, 110);
+    x_u8(x, 192 + ((xmm & 7) * 8) + (gpr & 7));
+}
+
+void x_movq_r_xmm(struct X64* x, int gpr, int xmm) {
+    x_u8(x, 102);
+    x_rex(x, 1, xmm, gpr);
+    x_u8(x, 15);
+    x_u8(x, 126);
+    x_u8(x, 192 + ((xmm & 7) * 8) + (gpr & 7));
+}
+
+void x_sd_xx(struct X64* x, int op_byte, int dst, int src) {
+    x_u8(x, 242);
+    x_rex_opt(x, dst, src);
+    x_u8(x, 15);
+    x_u8(x, op_byte);
+    x_u8(x, 192 + ((dst & 7) * 8) + (src & 7));
+}
+
+void x_sd_rip(struct X64* x, int op_byte, int dst, int ro_off) {
+    x_u8(x, 242);
+    x_rex_opt(x, dst, 0);
+    x_u8(x, 15);
+    x_u8(x, op_byte);
+    x_u8(x, 5 + ((dst & 7) * 8));
+    x_add_fix(x, x.code_len, 3, ro_off);
+    x_u32(x, 0);
+}
+
+void x_ucomisd_xx(struct X64* x, int a, int b) {
+    x_u8(x, 102);
+    x_rex_opt(x, a, b);
+    x_u8(x, 15);
+    x_u8(x, 46);
+    x_u8(x, 192 + ((a & 7) * 8) + (b & 7));
+}
+
+void x_ucomisd_rip(struct X64* x, int a, int ro_off) {
+    x_u8(x, 102);
+    x_rex_opt(x, a, 0);
+    x_u8(x, 15);
+    x_u8(x, 46);
+    x_u8(x, 5 + ((a & 7) * 8));
+    x_add_fix(x, x.code_len, 3, ro_off);
+    x_u32(x, 0);
+}
+
+void x_cvtsi2sd_xr(struct X64* x, int xmm, int gpr) {
+    x_u8(x, 242);
+    x_rex(x, 1, xmm, gpr);
+    x_u8(x, 15);
+    x_u8(x, 42);
+    x_u8(x, 192 + ((xmm & 7) * 8) + (gpr & 7));
+}
+
+void x_movdqu_rbp(struct X64* x, int op_byte, int xmm, int disp) {
+    x_u8(x, 243);
+    x_rex_opt(x, xmm, 0);
+    x_u8(x, 15);
+    x_u8(x, op_byte);
+    x_rbp_modrm(x, xmm, disp);
+}
+
+void x_save_xmm_regs(struct X64* x, int mask, int save_off) {
+    if (mask == 0) { return; }
+    let off = save_off;
+    for (slot in 0..8) {
+        if ((mask & (1 << slot)) != 0) {
+            off += 16;
+            x_movdqu_rbp(x, 127, 6 + slot, 0 - off);
+        }
+    }
+}
+
+void x_restore_xmm_regs(struct X64* x, int mask, int save_off) {
+    if (mask == 0) { return; }
+    let off = save_off;
+    for (slot in 0..8) {
+        if ((mask & (1 << slot)) != 0) {
+            off += 16;
+            x_movdqu_rbp(x, 111, 6 + slot, 0 - off);
+        }
+    }
 }

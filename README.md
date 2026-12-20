@@ -53,6 +53,7 @@ k debug [tokens|ast|ir|asm|trace] <sources...> [-o <out>] [target]
 - `x86_64-windows` (`windows-x86_64`): Microsoft x64 ABI, direct standalone PE32+ `.exe` (`kernel32.dll`-only) or `.s`
 - `x86_64-unknown-uefi`: UEFI PE32+ `BOOTX64.EFI` application target
 - `x86_64-krumpyos` (`krumpyos-x86_64`): freestanding kernel ELF64 target with hardware intrinsics (`inb`/`outb`/`inw`/`outw`/`inl`/`outl`, `cli`/`sti`/`hlt`/`pause`, CR0-CR4, `lgdt`/`lidt`/`sidt`/`ltr`/`invlpg`, `rdmsr`/`wrmsr`, `cpuid_eax`, `rdtsc`, `xchg64`/`cmpxchg64`), `interrupt` handlers (`iretq`), `packed` and `align(N)` structs, and COM1 (`0x3F8`) serial `print()`/`assert()`
+- `x86_64-kos` (`kos-x86_64`, `x86_64-krumpyos-user`): compact Ring-3 user-space ELF64 target (`0x40000000`) for KrumpyOS with `k_rt_syscall` and `lib/sys/krumpyos.k`
 - `aarch64-apple-darwin` (`arm64-macos`): Apple Silicon self-signed Mach-O64 executable lowered through `compiler/ir/` SSA IR (`dist/k-macos-arm64`)
 - `aarch64-unknown-linux-gnu` (`aarch64-linux`): ARM64 Linux static ELF64 executable lowered through `compiler/ir/` SSA IR (`dist/k-linux-arm64`)
 - `aarch64-uefi` (`arm64-uefi`): UEFI PE32+ `BOOTAA64.EFI` (`0xAA64`) application target
@@ -111,4 +112,4 @@ Standalone Hello World `.exe`: **3,072 B** (K) vs 9,728 B (`MSVC /MD`) / 111,104
 - `scripts/`: self-hosting (`build-selfhost.ps1`, `build-release.sh`), test runners (`test-k.sh`, `test-debug.ps1`, `test-kernel.ps1`), and `kc.ps1`
 - `tests/`: conformance fixtures (`tests/k/`), lint fixtures (`tests/lint/`), debug tests (`tests/debug/`), and kernel tests (`tests/kernel/`)
 - `docs/`: [language](docs/language.md), [architecture](docs/architecture.md), [install](docs/install.md), [lint](docs/lint.md), [bootstrap](docs/bootstrap.md), and [self-hosting](docs/self-hosting.md)
-- `examples/`: `hello.k`, `hello.c`, and `serial_port.k`
+- `examples/`: `hello.k`, `hello.c`, `serial_port.k`, `core_demo.k`, and `desktop_demo.k`

@@ -126,14 +126,14 @@ int a64_fused_store_reg(struct Arm64* a, int start, int count, int id) {
     return (int)a.local_reg[(int)ir.inst_a[id + 1]];
 }
 
-void a64_emit_f64_bin(struct Arm64* a, int op, int rd, int rn, int rm) {
-    a64_fmov_dx(a, 0, rn);
+void a64_emit_f64_bin(struct Arm64* a, int op, int rd, int rn, int rm, bool lhs_d0, bool keep_d0) {
+    if (lhs_d0 == false) { a64_fmov_dx(a, 0, rn); }
     a64_fmov_dx(a, 1, rm);
     if (op == IR_ADD) { a64_fop_dd(a, (u32)0x1E602800, 0, 0, 1); }
     if (op == IR_SUB) { a64_fop_dd(a, (u32)0x1E603800, 0, 0, 1); }
     if (op == IR_MUL) { a64_fop_dd(a, (u32)0x1E600800, 0, 0, 1); }
     if (op == IR_DIV) { a64_fop_dd(a, (u32)0x1E601800, 0, 0, 1); }
-    a64_fmov_xd(a, rd, 0);
+    if (keep_d0 == false) { a64_fmov_xd(a, rd, 0); }
 }
 
 void a64_emit_bin_op(struct Arm64* a, int op, int rd, int rn, int rm, bool is_signed) {
@@ -190,12 +190,17 @@ int a64_emit_bin_inst(struct Arm64* a, int op, int start, int count, int id) {
     let ty = (int)ir.inst_ty[id];
     let fused = a64_fused_store_reg(a, start, count, id);
     let rd = a64_dst_reg(a, id, fused);
-    let rn = a64_load_op(a, ia, 0);
     if (ty_is_float(ty)) {
+        let lhs_d0 = (int)a.val_reg[ia] == 252;
+        let rn = 0;
+        if (lhs_d0 == false) { rn = a64_load_op(a, ia, 0); }
         let rm = a64_load_op(a, ib, 1);
-        a64_emit_f64_bin(a, op, rd, rn, rm);
+        let keep_d0 = (int)a.val_reg[id] == 252;
+        a64_emit_f64_bin(a, op, rd, rn, rm, lhs_d0, keep_d0);
+        if (keep_d0) { return 1; }
         return a64_finish_dst(a, id, fused, rd);
     }
+    let rn = a64_load_op(a, ia, 0);
     let is_signed = ty_is_signed(ty);
     if (a64_try_emit_bin_imm(a, op, rd, rn, ib, is_signed) == false) {
         let rm = a64_load_op(a, ib, 1);
@@ -210,15 +215,14 @@ int a64_emit_cmp_inst(struct Arm64* a, int start, int count, int id) {
     let ib = (int)ir.inst_b[id];
     let flags = (int)ir.inst_c[id];
     let tcond = a64_cond_from_flags(flags);
-    let rn = a64_load_op(a, ia, 0);
     if ((flags & 512) != 0) {
-        let rm = a64_load_op(a, ib, 1);
-        a64_fmov_dx(a, 0, rn);
-        a64_fmov_dx(a, 1, rm);
+        if ((int)a.val_reg[ia] != 252) { a64_fmov_dx(a, 0, a64_load_op(a, ia, 0)); }
+        a64_fmov_dx(a, 1, a64_load_op(a, ib, 1));
         a64_fcmp(a, 0, 1);
     } else if ((int)ir.inst_op[ib] == IR_CONST && (int)a.val_skip[ib] == 2) {
-        a64_cmp_imm(a, rn, (int)ir.inst_a[ib]);
+        a64_cmp_imm(a, a64_load_op(a, ia, 0), (int)ir.inst_a[ib]);
     } else {
+        let rn = a64_load_op(a, ia, 0);
         a64_cmp_rr(a, rn, a64_load_op(a, ib, 1));
     }
     let fuse_br = id + 1 < start + count && (int)a.val_use[id] == 1;
