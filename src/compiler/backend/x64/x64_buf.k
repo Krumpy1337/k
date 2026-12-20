@@ -25,6 +25,8 @@ struct X64 {
     int inl_base_depth;
     int cur_frame;
     int cur_out_bytes;
+    int cur_fn_start;
+    int cur_fn_count;
     int fn_has_intrin;
     int fn_has_call;
 
@@ -117,6 +119,23 @@ void x64_init_tables(struct X64* x, struct Arena* arena) {
     x.opt_edge_to = arena_words(arena, limit_exprs());
     x.opt_work = arena_words(arena, fnc);
     x.opt_work_len = 0;
+
+    x.local_reg = arena_bytes(arena, limit_locals());
+    x.local_xmm = arena_bytes(arena, limit_locals());
+    x.local_slot = arena_words(arena, limit_locals());
+    x.local_addr = arena_bytes(arena, limit_locals());
+    x.local_uses = arena_words(arena, limit_locals());
+    x.local_first = arena_u32s(arena, limit_locals());
+    x.local_last = arena_u32s(arena, limit_locals());
+    x.val_use = arena_u32s(arena, limit_ir_insts());
+    x.val_skip = arena_bytes(arena, limit_ir_insts());
+    x.val_slot = arena_u32s(arena, limit_ir_insts());
+    x.val_reg = arena_bytes(arena, limit_ir_insts());
+    x.blk_next = arena_words(arena, limit_ir_blocks());
+    x.blk_slot = arena_words(arena, limit_ir_blocks());
+    x.blk_weight = arena_u32s(arena, limit_ir_blocks());
+    x.blk_start = arena_u32s(arena, limit_ir_blocks());
+    x.arg_vals = arena_words(arena, 8);
 }
 
 void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* err, int target) {
@@ -145,26 +164,11 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
 
     x.cur_frame = 0;
     x.cur_out_bytes = 0;
+    x.cur_fn_start = 0;
+    x.cur_fn_count = 0;
     x.fn_has_intrin = 0;
     x.fn_has_call = 0;
     x64_init_tables(x, arena);
-
-    x.local_reg = arena_bytes(arena, limit_locals());
-    x.local_xmm = arena_bytes(arena, limit_locals());
-    x.local_slot = arena_words(arena, limit_locals());
-    x.local_addr = arena_bytes(arena, limit_locals());
-    x.local_uses = arena_words(arena, limit_locals());
-    x.local_first = arena_u32s(arena, limit_locals());
-    x.local_last = arena_u32s(arena, limit_locals());
-    x.val_use = arena_u32s(arena, limit_ir_insts());
-    x.val_skip = arena_bytes(arena, limit_ir_insts());
-    x.val_slot = arena_u32s(arena, limit_ir_insts());
-    x.val_reg = arena_bytes(arena, limit_ir_insts());
-    x.blk_next = arena_words(arena, limit_ir_blocks());
-    x.blk_slot = arena_words(arena, limit_ir_blocks());
-    x.blk_weight = arena_u32s(arena, limit_ir_blocks());
-    x.blk_start = arena_u32s(arena, limit_ir_blocks());
-    x.arg_vals = arena_words(arena, 8);
 
     let ec = limit_eval_stack();
     x.ek_kind = arena_words(arena, ec);

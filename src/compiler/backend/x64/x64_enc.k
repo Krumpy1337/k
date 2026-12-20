@@ -368,6 +368,20 @@ void x_mov_mem_store(struct X64* x, int sz, int base) {
     x_u8(x, base & 7);
 }
 
+void x_emit_store_imm_bytes(struct X64* x, int sz, int imm) {
+    if (sz == 1) { x_u8(x, imm & 255); return; }
+    if (sz == 2) { x_u16(x, imm & 65535); return; }
+    x_u32(x, imm);
+}
+
+void x_mov_mem_store_imm(struct X64* x, int sz, int base, int imm) {
+    if (sz == 2) { x_u8(x, 102); }
+    if (sz == 8) { x_rex(x, 1, 0, base); } else { x_rex_opt(x, 0, base); }
+    if (sz == 1) { x_u8(x, 198); } else { x_u8(x, 199); }
+    x_u8(x, base & 7);
+    x_emit_store_imm_bytes(x, sz, imm);
+}
+
 int x_scale_bits(int esz) {
     if (esz == 1) { return 0; }
     if (esz == 2) { return 1; }
@@ -420,6 +434,37 @@ void x_mov_sib_store(struct X64* x, int esz, int base, int idx) {
     x_sib_rex(x, w, 0, base, idx);
     if (esz == 1) { x_u8(x, 136); } else { x_u8(x, 137); }
     x_sib_modrm(x, 0, base, idx, esz);
+}
+
+void x_mov_sib_store_imm(struct X64* x, int esz, int base, int idx, int imm) {
+    if (esz == 2) { x_u8(x, 102); }
+    let w = 0;
+    if (esz == 8) { w = 1; }
+    x_sib_rex(x, w, 0, base, idx);
+    if (esz == 1) { x_u8(x, 198); } else { x_u8(x, 199); }
+    x_sib_modrm(x, 0, base, idx, esz);
+    x_emit_store_imm_bytes(x, esz, imm);
+}
+
+void x_cmovcc_rr(struct X64* x, int jcc_byte, int dst, int src) {
+    x_rex(x, 1, dst, src);
+    x_u8(x, 15);
+    x_u8(x, jcc_byte - 64);
+    x_u8(x, 192 + ((dst & 7) * 8) + (src & 7));
+}
+
+void x_lea_reg_disp(struct X64* x, int dst, int base, int disp) {
+    x_rex(x, 1, dst, base);
+    x_u8(x, 141);
+    if (x_fits_i8(disp)) {
+        x_u8(x, 64 + ((dst & 7) * 8) + (base & 7));
+        if ((base & 7) == 4) { x_u8(x, 36); }
+        x_u8(x, disp & 255);
+        return;
+    }
+    x_u8(x, 128 + ((dst & 7) * 8) + (base & 7));
+    if ((base & 7) == 4) { x_u8(x, 36); }
+    x_u32(x, disp);
 }
 
 void x_load_rsp(struct X64* x, int reg, int disp) {
@@ -646,6 +691,14 @@ void x_sd_rip(struct X64* x, int op_byte, int dst, int ro_off) {
     x_u32(x, 0);
 }
 
+void x_sd_rbp(struct X64* x, int op_byte, int dst, int disp) {
+    x_u8(x, 242);
+    x_rex_opt(x, dst, 0);
+    x_u8(x, 15);
+    x_u8(x, op_byte);
+    x_rbp_modrm(x, dst, disp);
+}
+
 void x_ucomisd_xx(struct X64* x, int a, int b) {
     x_u8(x, 102);
     x_rex_opt(x, a, b);
@@ -662,6 +715,14 @@ void x_ucomisd_rip(struct X64* x, int a, int ro_off) {
     x_u8(x, 5 + ((a & 7) * 8));
     x_add_fix(x, x.code_len, 3, ro_off);
     x_u32(x, 0);
+}
+
+void x_ucomisd_rbp(struct X64* x, int a, int disp) {
+    x_u8(x, 102);
+    x_rex_opt(x, a, 0);
+    x_u8(x, 15);
+    x_u8(x, 46);
+    x_rbp_modrm(x, a, disp);
 }
 
 void x_cvtsi2sd_xr(struct X64* x, int xmm, int gpr) {

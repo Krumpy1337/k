@@ -376,6 +376,7 @@ bool x_ir_const_user_ok(struct X64* x, int j, int id) {
     if (op == IR_CMP) {
         return ((int)ir.inst_c[j] & 512) == 0 && ib == id && ia != id;
     }
+    if (op == IR_STORE_MEM) { return ib == id && ia != id; }
     if (op == IR_STORE_LOCAL) { return ib == id && (int)x.local_reg[ia] != 0; }
     if (op == IR_ARG || op == IR_RET) { return (op == IR_ARG && ib == id) || (op == IR_RET && ia == id); }
     return false;
@@ -388,14 +389,15 @@ bool x_ir_can_inline_const(struct X64* x, int start, int count, int id) {
     if (is_f && (x.target == 1 || x.target == 3)) { return false; }
     let need = (int)x.val_use[id];
     if (need == 0) { return true; }
-    let blk = (int)ir.inst_blk[id];
+    let end = start + count;
+    let max_j = id + 512;
+    if (max_j < end) { end = max_j; }
     let seen = 0;
     let j = id + 1;
-    let end = start + count;
     let steps = 0;
     while (steps < limit_ir_insts()) {
         steps += 1;
-        if (j >= end || (int)ir.inst_blk[j] != blk) { return seen == need; }
+        if (j >= end) { return seen == need; }
         if (x_ir_inst_uses_val(ir, j, id)) {
             if (x_ir_const_user_ok(x, j, id) == false) { return false; }
             seen += 1;
@@ -412,14 +414,43 @@ bool x_ir_op_produces_rax(int op) {
     return op == IR_LOAD_MEM || op == IR_LOAD_VOL || op == IR_CALL || op == IR_CALL_IND;
 }
 
-void x_ir_mark_fuse_one(struct X64* x, int id) {
+bool x_ir_fuse_uses_safe(struct X64* x, int start, int count, int id, int lid) {
+    let ir = x.ir;
+    let need = (int)x.val_use[id];
+    if (need == 1) { return true; }
+    let blk = (int)ir.inst_blk[id];
+    let seen = 1;
+    let j = id + 2;
+    let end = start + count;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (j >= end || (int)ir.inst_blk[j] != blk) { return false; }
+        if (x_ir_eff_uses_val(x, j, id)) {
+            seen += 1;
+            if (seen == need) { return true; }
+        }
+        if ((int)ir.inst_op[j] == IR_STORE_LOCAL && (int)ir.inst_a[j] == lid) { return false; }
+        j += 1;
+    }
+    fail_steps("x64 ir fuse uses", limit_ir_insts());
+    return false;
+}
+
+void x_ir_mark_fuse_one(struct X64* x, int start, int count, int id) {
     let ir = x.ir;
     let op = (int)ir.inst_op[id];
-    if (x_ir_op_produces_rax(op) == false || (int)x.val_use[id] != 1) { return; }
+    if (x_ir_op_produces_rax(op) == false || (int)x.val_use[id] < 1) { return; }
     if ((int)ir.inst_blk[id + 1] != (int)ir.inst_blk[id] || (int)ir.inst_op[id + 1] != IR_STORE_LOCAL) { return; }
     if ((int)ir.inst_b[id + 1] != id) { return; }
-    let lreg = (int)x.local_reg[(int)ir.inst_a[id + 1]];
-    if (lreg != 0) { x.val_reg[id] = (u8)lreg; }
+    let lid = (int)ir.inst_a[id + 1];
+    if (ty_is_float((int)ir.inst_ty[id])) {
+        let lx = (int)x.local_xmm[lid];
+        if (lx != 0 && x_ir_fuse_uses_safe(x, start, count, id, lid)) { x.val_reg[id] = (u8)(200 + lx); }
+        return;
+    }
+    let lreg = (int)x.local_reg[lid];
+    if (lreg != 0 && x_ir_fuse_uses_safe(x, start, count, id, lid)) { x.val_reg[id] = (u8)lreg; }
 }
 
 int x_ir_next_emitted(struct X64* x, int start, int count, int i) {
@@ -453,8 +484,10 @@ int x_ir_chain_reg_for(struct X64* x, int id, int nxt) {
     let is_f = ty_is_float((int)ir.inst_ty[id]);
     if ((ir_op_is_bin(op) && is_f) || (op == IR_CAST && is_f)) {
         if (nop == IR_STORE_LOCAL && nb == id && (int)x.local_xmm[na] != 0) { return 252; }
-        if (na == id && nb != id && ((ir_op_is_bin(nop) && ty_is_float((int)ir.inst_ty[nxt])) || (nop == IR_CMP && ((int)ir.inst_c[nxt] & 512) != 0))) {
-            return 252;
+        if ((na == id && nb != id) || (nb == id && na != id)) {
+            if ((ir_op_is_bin(nop) && ty_is_float((int)ir.inst_ty[nxt])) || (nop == IR_CMP && ((int)ir.inst_c[nxt] & 512) != 0)) {
+                return 252;
+            }
         }
         return 0;
     }
@@ -603,7 +636,7 @@ void x_ir_mark_chains(struct X64* x, int start, int count) {
         steps += 1;
         if (i >= count) { return; }
         let id = start + i;
-        if (i + 1 < count) { x_ir_mark_fuse_one(x, id); }
+        if (i + 1 < count) { x_ir_mark_fuse_one(x, start, count, id); }
         r11_until = x_ir_mark_temp_reg(x, start, count, id, i, r11_until);
         i += 1;
     }

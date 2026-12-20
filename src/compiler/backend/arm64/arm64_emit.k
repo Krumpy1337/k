@@ -310,10 +310,53 @@ int a64_emit_call_res(struct Arm64* a, int start, int count, int id) {
     return 1;
 }
 
+bool a64_try_backedge_cmp(struct Arm64* a, int start, int count, int id, int bh) {
+    let ir = a.ir;
+    let none = (u64)0 - (u64)1;
+    if (a.blk_pos[bh] == none) { return false; }
+    let h0 = start + (int)a.blk_start[bh];
+    let cmp_id = -1;
+    let br_id = -1;
+    let pos = h0;
+    for (k in 0..8) {
+        if (pos >= start + count || (int)ir.inst_blk[pos] != bh) { break; }
+        let pop = (int)ir.inst_op[pos];
+        if (pop == IR_CMP) { if (cmp_id >= 0) { return false; } cmp_id = pos; }
+        if (pop == IR_BR) { br_id = pos; }
+        if (pop != IR_CMP && pop != IR_BR && pop != IR_NOP && (int)a.val_skip[pos] != 1 && (int)a.val_skip[pos] != 2) { return false; }
+        pos += 1;
+    }
+    if (cmp_id < 0 || br_id != cmp_id + 1 || br_id + 1 != pos) { return false; }
+    if ((int)a.val_use[cmp_id] != 1 || (int)ir.inst_a[br_id] != cmp_id) { return false; }
+    let flags = (int)ir.inst_c[cmp_id];
+    let ia = (int)ir.inst_a[cmp_id];
+    let ib = (int)ir.inst_b[cmp_id];
+    if ((flags & 512) != 0) {
+        a64_fmov_dx(a, 0, a64_load_op(a, ia, 0));
+        a64_fmov_dx(a, 1, a64_load_op(a, ib, 1));
+        a64_fcmp(a, 0, 1);
+    } else if ((int)ir.inst_op[ib] == IR_CONST && (int)a.val_skip[ib] == 2) {
+        a64_cmp_imm(a, a64_load_op(a, ia, 0), (int)ir.inst_a[ib]);
+    } else {
+        a64_cmp_rr(a, a64_load_op(a, ia, 0), a64_load_op(a, ib, 1));
+    }
+    let tcond = a64_cond_from_flags(flags);
+    let bt = (int)ir.inst_b[br_id];
+    let bf = (int)ir.inst_c[br_id];
+    let next_b = (int)a.blk_next[(int)ir.inst_blk[id]];
+    if (bf == next_b) { a64_b_cond(a, tcond, bt); return true; }
+    if (bt == next_b) { a64_b_cond(a, tcond ^ 1, bf); return true; }
+    a64_b_cond(a, tcond, bt);
+    a64_add_fix(a, a.code_len, 1, bf);
+    a64_u32(a, (u32)0x14000000);
+    return true;
+}
+
 int a64_emit_ctrl_inst(struct Arm64* a, int op, int start, int count, int id) {
     let ir = a.ir;
     if (op == IR_JMP) {
         let tgt = (int)ir.inst_a[id];
+        if (a64_try_backedge_cmp(a, start, count, id, tgt)) { return 1; }
         if (tgt == (int)a.blk_next[(int)ir.inst_blk[id]]) { return 1; }
         a64_add_fix(a, a.code_len, 1, tgt);
         a64_u32(a, (u32)0x14000000);

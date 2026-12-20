@@ -19,8 +19,11 @@ int x_ir_rt_id_for_fn(struct X64* x, int fid) {
 void x_ir_load_val(struct X64* x, int id, int reg) {
     let ir = x.ir;
     let op = (int)ir.inst_op[id];
-    if ((int)x.val_reg[id] == 254) { x_mov_rr(x, reg, 0); return; }
-    if ((int)x.val_reg[id] == 253) { x_mov_rr(x, reg, 11); return; }
+    let vr = (int)x.val_reg[id];
+    if (vr == 254) { x_mov_rr(x, reg, 0); return; }
+    if (vr == 253) { x_mov_rr(x, reg, 11); return; }
+    if (vr >= 3 && vr <= 15) { x_mov_rr(x, reg, vr); return; }
+    if (vr >= 202 && vr <= 213) { x_movq_r_xmm(x, reg, vr - 200); return; }
     if (op == IR_CONST && (int)x.val_skip[id] == 2) {
         x_mov_ri64(x, reg, (int)ir.inst_a[id]);
         return;
@@ -37,6 +40,7 @@ int x_ir_store_rax(struct X64* x, int id) {
     let vr = (int)x.val_reg[id];
     if (vr == 254 || vr == 252) { return 1; }
     if (vr == 253) { x_mov_rr(x, 11, 0); return 1; }
+    if (vr >= 202 && vr <= 213) { x_movapd_xx(x, vr - 200, 0); return 2; }
     if (vr > 0) {
         x_mov_rr(x, vr, 0);
         return 2;
@@ -48,7 +52,9 @@ int x_ir_store_rax(struct X64* x, int id) {
 }
 
 int x_ir_val_phys_reg(struct X64* x, int id) {
-    if ((int)x.val_reg[id] == 253) { return 11; }
+    let vr = (int)x.val_reg[id];
+    if (vr == 253) { return 11; }
+    if (vr >= 3 && vr <= 15) { return vr; }
     if ((int)x.ir.inst_op[id] == IR_LOAD_LOCAL && (int)x.val_skip[id] == 1) {
         let lr = (int)x.local_reg[(int)x.ir.inst_a[id]];
         if (lr != 0) { return lr; }
@@ -95,31 +101,31 @@ int x_ir_inv_jcc_byte(int op, bool is_signed) {
     return 130;
 }
 
-void x_ir_apply_binop(struct X64* x, int op, bool is_signed, int src) {
-    if (op == IR_ADD) { x_alu_rr(x, 1, 0, src); return; }
-    if (op == IR_SUB) { x_alu_rr(x, 41, 0, src); return; }
-    if (op == IR_MUL) { x_imul_rr(x, 0, src); return; }
+void x_ir_apply_binop_dst(struct X64* x, int op, bool is_signed, int dst, int src) {
+    if (op == IR_ADD) { x_alu_rr(x, 1, dst, src); return; }
+    if (op == IR_SUB) { x_alu_rr(x, 41, dst, src); return; }
+    if (op == IR_MUL) { x_imul_rr(x, dst, src); return; }
     if (op == IR_DIV) { x_div_r(x, src, is_signed); return; }
     if (op == IR_MOD) { x_div_r(x, src, is_signed); x_mov_rr(x, 0, 2); return; }
-    if (op == IR_AND) { x_alu_rr(x, 33, 0, src); return; }
-    if (op == IR_OR) { x_alu_rr(x, 9, 0, src); return; }
-    if (op == IR_XOR) { x_alu_rr(x, 49, 0, src); return; }
-    if (op == IR_SHL) { x_mov_rr(x, 1, src); x_u8(x, 72); x_u8(x, 211); x_u8(x, 224); return; }
+    if (op == IR_AND) { x_alu_rr(x, 33, dst, src); return; }
+    if (op == IR_OR) { x_alu_rr(x, 9, dst, src); return; }
+    if (op == IR_XOR) { x_alu_rr(x, 49, dst, src); return; }
     x_mov_rr(x, 1, src);
-    x_u8(x, 72);
+    x_rex(x, 1, 0, dst);
     x_u8(x, 211);
-    if (is_signed) { x_u8(x, 248); } else { x_u8(x, 232); }
+    if (op == IR_SHL) { x_u8(x, 224 + (dst & 7)); return; }
+    if (is_signed) { x_u8(x, 248 + (dst & 7)); } else { x_u8(x, 232 + (dst & 7)); }
 }
 
-void x_ir_apply_binop_imm(struct X64* x, int op, bool is_signed, int imm) {
-    if (op == IR_ADD) { x_alu_ri(x, 0, 0, imm); return; }
-    if (op == IR_SUB) { x_alu_ri(x, 5, 0, imm); return; }
-    if (op == IR_MUL) { x_imul_ri32(x, 0, imm); return; }
-    if (op == IR_AND) { x_alu_ri(x, 4, 0, imm); return; }
-    if (op == IR_OR) { x_alu_ri(x, 1, 0, imm); return; }
-    if (op == IR_XOR) { x_alu_ri(x, 6, 0, imm); return; }
-    if (op == IR_SHL) { x_shift_ri8(x, 4, 0, imm); return; }
-    if (is_signed) { x_shift_ri8(x, 7, 0, imm); } else { x_shift_ri8(x, 5, 0, imm); }
+void x_ir_apply_binop_imm_dst(struct X64* x, int op, bool is_signed, int dst, int imm) {
+    if (op == IR_ADD) { x_alu_ri(x, 0, dst, imm); return; }
+    if (op == IR_SUB) { x_alu_ri(x, 5, dst, imm); return; }
+    if (op == IR_MUL) { x_imul_ri32(x, dst, imm); return; }
+    if (op == IR_AND) { x_alu_ri(x, 4, dst, imm); return; }
+    if (op == IR_OR) { x_alu_ri(x, 1, dst, imm); return; }
+    if (op == IR_XOR) { x_alu_ri(x, 6, dst, imm); return; }
+    if (op == IR_SHL) { x_shift_ri8(x, 4, dst, imm); return; }
+    if (is_signed) { x_shift_ri8(x, 7, dst, imm); } else { x_shift_ri8(x, 5, dst, imm); }
 }
 
 int x_ir_f64_op_byte(int op) {
@@ -129,17 +135,27 @@ int x_ir_f64_op_byte(int op) {
     return 94;
 }
 
+int x_ir_val_xmm_reg(struct X64* x, int id) {
+    let vr = (int)x.val_reg[id];
+    if (vr >= 202 && vr <= 213) { return vr - 200; }
+    if ((int)x.ir.inst_op[id] == IR_LOAD_LOCAL && (int)x.val_skip[id] == 1) {
+        return (int)x.local_xmm[(int)x.ir.inst_a[id]];
+    }
+    return 0;
+}
+
 void x_ir_load_xmm(struct X64* x, int id, int xmm) {
     let ir = x.ir;
-    let op = (int)ir.inst_op[id];
-    if (op == IR_LOAD_LOCAL && (int)x.val_skip[id] == 1) {
-        let lx = (int)x.local_xmm[(int)ir.inst_a[id]];
-        if (lx != 0) { x_movapd_xx(x, xmm, lx); return; }
-    }
-    if (op == IR_CONST && (int)x.val_skip[id] == 2) {
+    let lx = x_ir_val_xmm_reg(x, id);
+    if (lx != 0) { x_movapd_xx(x, xmm, lx); return; }
+    if ((int)ir.inst_op[id] == IR_CONST && (int)x.val_skip[id] == 2) {
         let bits = (int)ir.inst_a[id];
         if (bits == 0) { x_xorpd_xx(x, xmm, xmm); return; }
         x_sd_rip(x, 16, xmm, x_intern_ro_u64(x, bits));
+        return;
+    }
+    if ((int)x.val_skip[id] == 0 && (int)x.val_reg[id] == 0) {
+        x_sd_rbp(x, 16, xmm, 0 - (int)x.val_slot[id]);
         return;
     }
     x_ir_load_val(x, id, xmm);
@@ -148,15 +164,16 @@ void x_ir_load_xmm(struct X64* x, int id, int xmm) {
 
 void x_ir_f64_bin_rhs(struct X64* x, int op_byte, int ib) {
     let ir = x.ir;
-    let bop = (int)ir.inst_op[ib];
-    if (bop == IR_LOAD_LOCAL && (int)x.val_skip[ib] == 1) {
-        let lx = (int)x.local_xmm[(int)ir.inst_a[ib]];
-        if (lx != 0) { x_sd_xx(x, op_byte, 0, lx); return; }
-    }
-    if (bop == IR_CONST && (int)x.val_skip[ib] == 2) {
+    let lx = x_ir_val_xmm_reg(x, ib);
+    if (lx != 0) { x_sd_xx(x, op_byte, 0, lx); return; }
+    if ((int)ir.inst_op[ib] == IR_CONST && (int)x.val_skip[ib] == 2) {
         let bits = (int)ir.inst_a[ib];
         if (bits == 0) { x_xorpd_xx(x, 1, 1); x_sd_xx(x, op_byte, 0, 1); return; }
         x_sd_rip(x, op_byte, 0, x_intern_ro_u64(x, bits));
+        return;
+    }
+    if ((int)x.val_skip[ib] == 0 && (int)x.val_reg[ib] == 0) {
+        x_sd_rbp(x, op_byte, 0, 0 - (int)x.val_slot[ib]);
         return;
     }
     x_ir_load_val(x, ib, 1);
@@ -166,15 +183,16 @@ void x_ir_f64_bin_rhs(struct X64* x, int op_byte, int ib) {
 
 void x_ir_f64_cmp_rhs(struct X64* x, int ib) {
     let ir = x.ir;
-    let bop = (int)ir.inst_op[ib];
-    if (bop == IR_LOAD_LOCAL && (int)x.val_skip[ib] == 1) {
-        let lx = (int)x.local_xmm[(int)ir.inst_a[ib]];
-        if (lx != 0) { x_ucomisd_xx(x, 0, lx); return; }
-    }
-    if (bop == IR_CONST && (int)x.val_skip[ib] == 2) {
+    let lx = x_ir_val_xmm_reg(x, ib);
+    if (lx != 0) { x_ucomisd_xx(x, 0, lx); return; }
+    if ((int)ir.inst_op[ib] == IR_CONST && (int)x.val_skip[ib] == 2) {
         let bits = (int)ir.inst_a[ib];
         if (bits == 0) { x_xorpd_xx(x, 1, 1); x_ucomisd_xx(x, 0, 1); return; }
         x_ucomisd_rip(x, 0, x_intern_ro_u64(x, bits));
+        return;
+    }
+    if ((int)x.val_skip[ib] == 0 && (int)x.val_reg[ib] == 0) {
+        x_ucomisd_rbp(x, 0, 0 - (int)x.val_slot[ib]);
         return;
     }
     x_ir_load_val(x, ib, 1);
@@ -183,8 +201,19 @@ void x_ir_f64_cmp_rhs(struct X64* x, int ib) {
 }
 
 void x_ir_f64_op(struct X64* x, int op, int ia, int ib, bool keep_xmm0) {
-    if ((int)x.val_reg[ia] != 252) { x_ir_load_xmm(x, ia, 0); }
-    x_ir_f64_bin_rhs(x, x_ir_f64_op_byte(op), ib);
+    let ob = x_ir_f64_op_byte(op);
+    if ((int)x.val_reg[ib] == 252) {
+        if (op == IR_ADD || op == IR_MUL) {
+            x_ir_f64_bin_rhs(x, ob, ia);
+        } else {
+            x_movapd_xx(x, 1, 0);
+            x_ir_load_xmm(x, ia, 0);
+            x_sd_xx(x, ob, 0, 1);
+        }
+    } else {
+        if ((int)x.val_reg[ia] != 252) { x_ir_load_xmm(x, ia, 0); }
+        x_ir_f64_bin_rhs(x, ob, ib);
+    }
     if (keep_xmm0 == false) { x_movq_r_xmm(x, 0, 0); }
 }
 
@@ -213,27 +242,209 @@ void x_ir_cast_rax(struct X64* x, int ia, int from_ty, int to_ty, bool keep_xmm0
     if (b == 7) { x_norm_rax(x, 4, true); }
 }
 
-void x_ir_emit_binop_rhs(struct X64* x, int op, bool is_signed, int rhs) {
+void x_ir_emit_binop_rhs_dst(struct X64* x, int op, bool is_signed, int dst, int rhs) {
     let ir = x.ir;
     if ((int)ir.inst_op[rhs] == IR_CONST && (int)x.val_skip[rhs] == 2) {
-        x_ir_apply_binop_imm(x, op, is_signed, (int)ir.inst_a[rhs]);
+        x_ir_apply_binop_imm_dst(x, op, is_signed, dst, (int)ir.inst_a[rhs]);
         return;
     }
     let pr = x_ir_val_phys_reg(x, rhs);
-    if (pr >= 0) { x_ir_apply_binop(x, op, is_signed, pr); return; }
+    if (pr >= 0) { x_ir_apply_binop_dst(x, op, is_signed, dst, pr); return; }
+    if ((int)x.val_reg[rhs] == 254) { x_ir_apply_binop_dst(x, op, is_signed, dst, 0); return; }
     let mop = x_ir_rhs_slot_opcode(op);
     if (mop != 0 && (int)x.val_skip[rhs] == 0 && (int)x.val_reg[rhs] == 0) {
-        x_alu_r_rbp(x, mop, 0, 0 - (int)x.val_slot[rhs]);
+        x_alu_r_rbp(x, mop, dst, 0 - (int)x.val_slot[rhs]);
         return;
     }
     x_ir_load_val(x, rhs, 10);
-    x_ir_apply_binop(x, op, is_signed, 10);
+    x_ir_apply_binop_dst(x, op, is_signed, dst, 10);
+}
+
+void x_ir_emit_cmp_flags(struct X64* x, int id) {
+    let ir = x.ir;
+    let flags = (int)ir.inst_c[id];
+    let ia = (int)ir.inst_a[id];
+    let ib = (int)ir.inst_b[id];
+    if ((flags & 512) != 0) {
+        if ((int)x.val_reg[ib] == 252) {
+            x_movapd_xx(x, 1, 0);
+            x_ir_load_xmm(x, ia, 0);
+            x_ucomisd_xx(x, 0, 1);
+            return;
+        }
+        if ((int)x.val_reg[ia] != 252) { x_ir_load_xmm(x, ia, 0); }
+        x_ir_f64_cmp_rhs(x, ib);
+        return;
+    }
+    let la = x_ir_val_phys_reg(x, ia);
+    if (la < 0) { x_ir_load_val(x, ia, 0); la = 0; }
+    let pr = x_ir_val_phys_reg(x, ib);
+    if ((int)ir.inst_op[ib] == IR_CONST && (int)x.val_skip[ib] == 2) {
+        x_alu_ri(x, 7, la, (int)ir.inst_a[ib]);
+        return;
+    }
+    if (pr >= 0) { x_alu_rr(x, 57, la, pr); return; }
+    if ((int)x.val_skip[ib] == 0 && (int)x.val_reg[ib] == 0) {
+        x_alu_r_rbp(x, 59, la, 0 - (int)x.val_slot[ib]);
+        return;
+    }
+    x_ir_load_val(x, ib, 10);
+    x_alu_rr(x, 57, la, 10);
+}
+
+bool x_ir_blk_only_pred(struct X64* x, int start, int count, int br_id, int target_blk) {
+    let ir = x.ir;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (i >= count) { return true; }
+        let id = start + i;
+        let op = (int)ir.inst_op[id];
+        if (id != br_id) {
+            if (op == IR_JMP && (int)ir.inst_a[id] == target_blk) { return false; }
+            if (op == IR_BR && ((int)ir.inst_b[id] == target_blk || (int)ir.inst_c[id] == target_blk)) { return false; }
+        }
+        i += 1;
+    }
+    fail_steps("x64 ir pred", limit_ir_insts());
+    return false;
+}
+
+int x_ir_blk_end(struct Ir* ir, int start, int count, int from_i, int blk) {
+    let j = from_i;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (j >= start + count || (int)ir.inst_blk[j] != blk) { return j; }
+        j += 1;
+    }
+    fail_steps("x64 ir blk end", limit_ir_insts());
+    return from_i;
+}
+
+int x_ir_try_cmov_if(struct X64* x, int start, int count, int id, int op, bool is_s) {
+    let ir = x.ir;
+    let bt = (int)ir.inst_b[id + 1];
+    let bf = (int)ir.inst_c[id + 1];
+    if (bt != (int)x.blk_next[(int)ir.inst_blk[id]] || bf != (int)x.blk_next[bt]) { return 0; }
+    if (!x_ir_blk_only_pred(x, start, count, id + 1, bt)) { return 0; }
+    let t_end = x_ir_blk_end(ir, start, count, id + 2, bt);
+    let add_id = -1;
+    let st_id = -1;
+    let jmp_id = -1;
+    for (k in 0..8) {
+        let pos = id + 2 + k;
+        if (pos >= t_end) { break; }
+        let kop = (int)ir.inst_op[pos];
+        if (kop == IR_ADD || kop == IR_SUB) { if (add_id >= 0) { return 0; } add_id = pos; }
+        if (kop == IR_STORE_LOCAL) { if (st_id >= 0) { return 0; } st_id = pos; }
+        if (kop == IR_JMP) { jmp_id = pos; }
+        if (kop != IR_NOP && kop != IR_ADD && kop != IR_SUB && kop != IR_STORE_LOCAL && kop != IR_JMP && (int)x.val_skip[pos] == 0) { return 0; }
+    }
+    if (add_id < 0 || st_id < 0 || jmp_id < 0 || (int)ir.inst_a[jmp_id] != bf) { return 0; }
+    let lid = (int)ir.inst_a[st_id];
+    let lreg = (int)x.local_reg[lid];
+    if (lreg < 3 || (int)ir.inst_b[st_id] != add_id || ty_is_float((int)ir.inst_ty[add_id])) { return 0; }
+    let ia = (int)ir.inst_a[add_id];
+    let ib = (int)ir.inst_b[add_id];
+    if ((int)ir.inst_op[ia] != IR_LOAD_LOCAL || (int)ir.inst_a[ia] != lid || (int)x.val_skip[ia] != 1) { return 0; }
+    if ((int)ir.inst_op[ib] != IR_CONST || (int)x.val_skip[ib] != 2) { return 0; }
+    let disp = (int)ir.inst_a[ib];
+    if ((int)ir.inst_op[add_id] == IR_SUB) { disp = 0 - disp; }
+    if (!x_fits_i32(disp)) { return 0; }
+    x_mark_label(x, bt);
+    x_lea_reg_disp(x, 0, lreg, disp);
+    x_cmovcc_rr(x, x_ir_jcc_byte(op, is_s), lreg, 0);
+    return t_end - id;
+}
+
+bool x_ir_pure_arm_ok(struct X64* x, int from_i, int end_i, int bj, int lid, int* out_val, int* out_st) {
+    let ir = x.ir;
+    *out_val = -1;
+    *out_st = -1;
+    for (k in 0..12) {
+        let pos = from_i + k;
+        if (pos >= end_i) { return *out_st >= 0 && *out_val >= 0; }
+        let kop = (int)ir.inst_op[pos];
+        if (kop == IR_JMP) { return (int)ir.inst_a[pos] == bj && pos + 1 == end_i && *out_st >= 0; }
+        if (kop == IR_STORE_LOCAL) {
+            if (*out_st >= 0 || (int)ir.inst_a[pos] != lid) { return false; }
+            *out_st = pos;
+            *out_val = (int)ir.inst_b[pos];
+        }
+        let pure_op = kop == IR_ADD || kop == IR_SUB || kop == IR_MUL || kop == IR_AND || kop == IR_OR || kop == IR_XOR;
+        if (kop == IR_SHL || kop == IR_SHR) {
+            let kb = (int)ir.inst_b[pos];
+            pure_op = (int)ir.inst_op[kb] == IR_CONST && (int)x.val_skip[kb] == 2;
+        }
+        if (pure_op && (ty_is_float((int)ir.inst_ty[pos]) || (int)x.val_reg[pos] == 253)) { return false; }
+        if (kop != IR_NOP && kop != IR_STORE_LOCAL && !pure_op && (int)x.val_skip[pos] == 0) { return false; }
+    }
+    return false;
+}
+
+void x_ir_emit_cmov_arm(struct X64* x, int from_i, int st_id, int val_id) {
+    let ir = x.ir;
+    let saved_vr = (int)x.val_reg[val_id];
+    x.val_reg[val_id] = (u8)254;
+    for (step in 0..16) {
+        let k = from_i + step;
+        if (k >= st_id) { break; }
+        let kop = (int)ir.inst_op[k];
+        if (kop != IR_NOP && (int)x.val_skip[k] == 0 && ir_op_is_bin(kop)) {
+            let _adv = x_ir_emit_int_bin(x, kop, k, (int)ir.inst_ty[k]);
+        }
+    }
+    x.val_reg[val_id] = (u8)saved_vr;
+    if ((int)ir.inst_op[val_id] != IR_NOP && (int)x.val_skip[val_id] != 0) { x_ir_load_val(x, val_id, 0); }
+}
+
+int x_ir_try_cmov_ifelse(struct X64* x, int start, int count, int id, int op, bool is_s) {
+    let ir = x.ir;
+    let bt = (int)ir.inst_b[id + 1];
+    let bf = (int)ir.inst_c[id + 1];
+    let bj = (int)x.blk_next[bf];
+    if (bt != (int)x.blk_next[(int)ir.inst_blk[id]] || bf != (int)x.blk_next[bt] || bj < 0) { return 0; }
+    if (!x_ir_blk_only_pred(x, start, count, id + 1, bt) || !x_ir_blk_only_pred(x, start, count, id + 1, bf)) { return 0; }
+    let t_end = x_ir_blk_end(ir, start, count, id + 2, bt);
+    let f_end = x_ir_blk_end(ir, start, count, t_end, bf);
+    let st_t = -1;
+    for (k in 0..12) {
+        let pos = id + 2 + k;
+        if (pos >= t_end) { break; }
+        if ((int)ir.inst_op[pos] == IR_STORE_LOCAL) { st_t = pos; }
+    }
+    if (st_t < 0) { return 0; }
+    let lid = (int)ir.inst_a[st_t];
+    let lreg = (int)x.local_reg[lid];
+    if (lreg < 3 || ty_is_float((int)x.ast.local_type[lid])) { return 0; }
+    let vt = -1; let vf = -1; let st1 = -1; let st2 = -1;
+    if (!x_ir_pure_arm_ok(x, id + 2, t_end, bj, lid, &vt, &st1)) { return 0; }
+    if (!x_ir_pure_arm_ok(x, t_end, f_end, bj, lid, &vf, &st2)) { return 0; }
+    x_ir_setcc_op(x, op, is_s);
+    x_mov_rr(x, 8, 0);
+    x_mark_label(x, bt);
+    x_ir_emit_cmov_arm(x, id + 2, st1, vt);
+    x_mov_rr(x, 9, 0);
+    x_mark_label(x, bf);
+    x_ir_emit_cmov_arm(x, t_end, st2, vf);
+    x_u8(x, 77); x_u8(x, 133); x_u8(x, 192);
+    x_cmovcc_rr(x, 133, 0, 9);
+    x_mov_rr(x, lreg, 0);
+    return f_end - id;
 }
 
 int x_ir_emit_cmp_br(struct X64* x, int start, int count, int id, int op, bool is_s) {
     let ir = x.ir;
     let fuse_br = id + 1 < start + count && (int)x.val_use[id] == 1;
     if (fuse_br && (int)ir.inst_blk[id + 1] == (int)ir.inst_blk[id] && (int)ir.inst_op[id + 1] == IR_BR && (int)ir.inst_a[id + 1] == id) {
+        if (x.trace_enabled == 0) {
+            let c1 = x_ir_try_cmov_if(x, start, count, id, op, is_s);
+            if (c1 > 0) { return c1; }
+            let c2 = x_ir_try_cmov_ifelse(x, start, count, id, op, is_s);
+            if (c2 > 0) { return c2; }
+        }
         let bt = (int)ir.inst_b[id + 1];
         let bf = (int)ir.inst_c[id + 1];
         let nb = (int)x.blk_next[(int)ir.inst_blk[id]];
@@ -252,26 +463,11 @@ int x_ir_emit_cmp(struct X64* x, int start, int count, int id) {
     let flags = (int)ir.inst_c[id];
     let op = flags & 255;
     let is_s = (flags & 256) != 0;
-    let ia = (int)ir.inst_a[id];
-    let ib = (int)ir.inst_b[id];
+    x_ir_emit_cmp_flags(x, id);
     if ((flags & 512) != 0) {
-        if ((int)x.val_reg[ia] != 252) { x_ir_load_xmm(x, ia, 0); }
-        x_ir_f64_cmp_rhs(x, ib);
         if (op >= 29 && op <= 32) { return x_ir_emit_cmp_br(x, start, count, id, op, false); }
         x_ir_setcc_op(x, op, false);
         return x_ir_store_rax(x, id);
-    }
-    x_ir_load_val(x, ia, 0);
-    let pr = x_ir_val_phys_reg(x, ib);
-    if ((int)ir.inst_op[ib] == IR_CONST && (int)x.val_skip[ib] == 2) {
-        x_alu_ri(x, 7, 0, (int)ir.inst_a[ib]);
-    } else if (pr >= 0) {
-        x_alu_rr(x, 57, 0, pr);
-    } else if ((int)x.val_skip[ib] == 0 && (int)x.val_reg[ib] == 0) {
-        x_alu_r_rbp(x, 59, 0, 0 - (int)x.val_slot[ib]);
-    } else {
-        x_ir_load_val(x, ib, 10);
-        x_alu_rr(x, 57, 0, 10);
     }
     return x_ir_emit_cmp_br(x, start, count, id, op, is_s);
 }
@@ -333,10 +529,45 @@ int x_ir_emit_intrinsic(struct X64* x, int id) {
     return 1;
 }
 
+bool x_ir_try_backedge_cmp(struct X64* x, int id, int bh) {
+    let ir = x.ir;
+    let none = (u64)0 - (u64)1;
+    if (x.trace_enabled != 0 || x.label_pos[bh] == none) { return false; }
+    let h0 = x.cur_fn_start + (int)x.blk_start[bh];
+    let h_end = x_ir_blk_end(ir, x.cur_fn_start, x.cur_fn_count, h0, bh);
+    let cmp_id = -1;
+    let br_id = -1;
+    for (k in 0..8) {
+        let pos = h0 + k;
+        if (pos >= h_end) { break; }
+        let pop = (int)ir.inst_op[pos];
+        if (pop == IR_CMP) { if (cmp_id >= 0) { return false; } cmp_id = pos; }
+        if (pop == IR_BR) { br_id = pos; }
+        if (pop != IR_CMP && pop != IR_BR && pop != IR_NOP && (int)x.val_skip[pos] != 1 && (int)x.val_skip[pos] != 2) { return false; }
+    }
+    if (cmp_id < 0 || br_id != cmp_id + 1 || br_id + 1 != h_end) { return false; }
+    if ((int)x.val_use[cmp_id] != 1 || (int)ir.inst_a[br_id] != cmp_id) { return false; }
+    let flags = (int)ir.inst_c[cmp_id];
+    let op = flags & 255;
+    if ((flags & 512) != 0 && (op < 29 || op > 32)) { return false; }
+    if ((int)x.val_reg[(int)ir.inst_a[cmp_id]] >= 250 || (int)x.val_reg[(int)ir.inst_b[cmp_id]] >= 250) { return false; }
+    x_ir_emit_cmp_flags(x, cmp_id);
+    let is_s = (flags & 256) != 0 && (flags & 512) == 0;
+    let bt = (int)ir.inst_b[br_id];
+    let bf = (int)ir.inst_c[br_id];
+    let nb = (int)x.blk_next[(int)ir.inst_blk[id]];
+    if (bf == nb) { x_jcc_label(x, x_ir_jcc_byte(op, is_s), bt); return true; }
+    if (bt == nb) { x_jcc_label(x, x_ir_inv_jcc_byte(op, is_s), bf); return true; }
+    x_jcc_label(x, x_ir_jcc_byte(op, is_s), bt);
+    x_jmp_label(x, bf);
+    return true;
+}
+
 void x_ir_emit_ctrl(struct X64* x, int op, int id, bool is_last) {
     let ir = x.ir;
     if (op == IR_JMP) {
         let tgt = (int)ir.inst_a[id];
+        if (x_ir_try_backedge_cmp(x, id, tgt)) { return; }
         if (tgt != (int)x.blk_next[(int)ir.inst_blk[id]]) { x_jmp_label(x, tgt); }
         return;
     }
@@ -399,10 +630,14 @@ int x_ir_emit_mem_store(struct X64* x, int id, int sz) {
     let ir = x.ir;
     let addr_id = (int)ir.inst_a[id];
     let ask = (int)x.val_skip[addr_id];
+    let vb = (int)ir.inst_b[id];
+    let is_imm = (int)ir.inst_op[id] == IR_STORE_MEM && (int)ir.inst_op[vb] == IR_CONST && (int)x.val_skip[vb] == 2;
+    let imm = (int)ir.inst_a[vb];
     if (ask == 4) {
         let breg = x_ir_addr_reg(x, (int)ir.inst_a[addr_id], 10);
         let ireg = x_ir_addr_reg(x, (int)ir.inst_b[addr_id], 1);
-        x_ir_load_val(x, (int)ir.inst_b[id], 0);
+        if (is_imm) { x_mov_sib_store_imm(x, 1, breg, ireg, imm); return 1; }
+        x_ir_load_val(x, vb, 0);
         x_mov_sib_store(x, 1, breg, ireg);
         return 1;
     }
@@ -410,18 +645,21 @@ int x_ir_emit_mem_store(struct X64* x, int id, int sz) {
         let off = (int)ir.inst_b[addr_id];
         let breg = x_ir_addr_reg(x, (int)ir.inst_a[addr_id], 10);
         let ireg = x_ir_addr_reg(x, (int)ir.inst_a[off], 1);
-        x_ir_load_val(x, (int)ir.inst_b[id], 0);
+        if (is_imm) { x_mov_sib_store_imm(x, sz, breg, ireg, imm); return 1; }
+        x_ir_load_val(x, vb, 0);
         x_mov_sib_store(x, sz, breg, ireg);
         return 1;
     }
     let pr = x_ir_val_phys_reg(x, addr_id);
     if (pr >= 0 && (pr & 7) != 4 && (pr & 7) != 5) {
-        x_ir_load_val(x, (int)ir.inst_b[id], 0);
+        if (is_imm) { x_mov_mem_store_imm(x, sz, pr, imm); return 1; }
+        x_ir_load_val(x, vb, 0);
         x_mov_mem_store(x, sz, pr);
         return 1;
     }
     x_ir_load_val(x, addr_id, 10);
-    x_ir_load_val(x, (int)ir.inst_b[id], 0);
+    if (is_imm) { x_mov_mem_store_imm(x, sz, 10, imm); return 1; }
+    x_ir_load_val(x, vb, 0);
     x_mov_mem_store(x, sz, 10);
     return 1;
 }
@@ -495,6 +733,39 @@ void x_ir_store_local_xmm(struct X64* x, int lx, int vb) {
     x_movq_xmm_r(x, lx, 0);
 }
 
+int x_ir_emit_int_bin(struct X64* x, int op, int id, int ty) {
+    let ir = x.ir;
+    let ia = (int)ir.inst_a[id];
+    let ib = (int)ir.inst_b[id];
+    let vr = (int)x.val_reg[id];
+    let dst = 0;
+    if (op != IR_DIV && op != IR_MOD) {
+        if (vr >= 3 && vr <= 15) { dst = vr; }
+        if (vr == 253) { dst = 11; }
+    }
+    if (dst != 0) {
+        let pa = x_ir_val_phys_reg(x, ia);
+        let pb = x_ir_val_phys_reg(x, ib);
+        if (pa != dst && pb == dst) {
+            if (ir_is_comm(op)) { let t = ia; ia = ib; ib = t; }
+            else { dst = 0; }
+        }
+    }
+    if (dst != 0) {
+        x_ir_load_val(x, ia, dst);
+        x_ir_emit_binop_rhs_dst(x, op, ty_is_signed(ty), dst, ib);
+        if (vr >= 3 && vr <= 15) { return 2; }
+        return 1;
+    }
+    if ((int)x.val_reg[ib] == 254 && (int)x.val_reg[ia] != 254) {
+        x_ir_emit_binop_rhs_dst(x, op, ty_is_signed(ty), 0, ia);
+    } else {
+        x_ir_load_val(x, ia, 0);
+        x_ir_emit_binop_rhs_dst(x, op, ty_is_signed(ty), 0, ib);
+    }
+    return x_ir_store_rax(x, id);
+}
+
 int x_ir_emit_inst(struct X64* x, int start, int count, int id) {
     let ir = x.ir;
     let op = (int)ir.inst_op[id];
@@ -537,13 +808,9 @@ int x_ir_emit_inst(struct X64* x, int start, int count, int id) {
         let ty = (int)ir.inst_ty[id];
         if (ty_is_float(ty)) {
             x_ir_f64_op(x, op, ia, ib, (int)x.val_reg[id] == 252);
-        } else if ((int)x.val_reg[ib] == 254 && (int)x.val_reg[ia] != 254) {
-            x_ir_emit_binop_rhs(x, op, ty_is_signed(ty), ia);
-        } else {
-            x_ir_load_val(x, ia, 0);
-            x_ir_emit_binop_rhs(x, op, ty_is_signed(ty), ib);
+            return x_ir_store_rax(x, id);
         }
-        return x_ir_store_rax(x, id);
+        return x_ir_emit_int_bin(x, op, id, ty);
     }
     if (op == IR_CMP) { return x_ir_emit_cmp(x, start, count, id); }
     return x_ir_emit_unary_addr(x, op, id, is_last);
@@ -626,6 +893,70 @@ void x_ir_emit_trace(struct X64* x, int fid, char* prefix, int save_rax) {
     if (save_rax != 0) { x_add_ri32(x, 4, 8); x_pop_r(x, 0); }
 }
 
+int x_ir_entry_ret_val(struct Ir* ir, int start, int pos, int t_end, int p0_lid, bool* out_p0, int* out_imm) {
+    let ret_id = t_end - 1;
+    if ((int)ir.inst_op[ret_id] != IR_RET) { return 0; }
+    let rv = (int)ir.inst_a[ret_id];
+    if ((int)ir.inst_op[rv] == IR_ADD && pos > start && (int)ir.inst_op[start + 1] == IR_STORE_LOCAL) {
+        let acc_lid = (int)ir.inst_a[start + 1];
+        let ra = (int)ir.inst_a[rv];
+        let rb = (int)ir.inst_b[rv];
+        if ((int)ir.inst_op[ra] == IR_LOAD_LOCAL && (int)ir.inst_a[ra] == acc_lid) { rv = rb; }
+        else if ((int)ir.inst_op[rb] == IR_LOAD_LOCAL && (int)ir.inst_a[rb] == acc_lid) { rv = ra; }
+    }
+    if ((int)ir.inst_op[rv] == IR_LOAD_LOCAL && (int)ir.inst_a[rv] == p0_lid) { *out_p0 = true; return 1; }
+    if ((int)ir.inst_op[rv] == IR_CONST && x_fits_i32((int)ir.inst_a[rv])) {
+        *out_p0 = false;
+        *out_imm = (int)ir.inst_a[rv];
+        return 1;
+    }
+    return 0;
+}
+
+void x_ir_try_entry_guard(struct X64* x, int fid) {
+    if (x.trace_enabled != 0 || (int)x.ast.fn_param_len[fid] != 1) { return; }
+    let ir = x.ir;
+    let start = (int)ir.fn_inst_start[fid];
+    let count = (int)ir.fn_inst_len[fid];
+    if (count < 4) { return; }
+    let p0_lid = (int)x.ast.param_local[(int)x.ast.fn_param_start[fid]];
+    let b_chk = (int)ir.inst_blk[start];
+    let pos = start;
+    if ((int)ir.inst_op[pos] == IR_CONST && (int)ir.inst_a[pos] == 0 && (int)ir.inst_op[pos + 1] == IR_STORE_LOCAL && (int)ir.inst_op[pos + 2] == IR_JMP) {
+        b_chk = (int)ir.inst_a[pos + 2];
+        pos += 3;
+    }
+    let b_end = x_ir_blk_end(ir, start, count, pos, b_chk);
+    let cmp_id = -1;
+    let br_id = -1;
+    for (k in 0..6) {
+        let p = pos + k;
+        if (p >= b_end) { break; }
+        let pop = (int)ir.inst_op[p];
+        if (pop == IR_CMP) { cmp_id = p; }
+        if (pop == IR_BR) { br_id = p; }
+        if (pop != IR_CMP && pop != IR_BR && pop != IR_NOP && (int)x.val_skip[p] != 1 && (int)x.val_skip[p] != 2) { return; }
+    }
+    if (cmp_id < 0 || br_id != cmp_id + 1 || br_id + 1 != b_end || (int)ir.inst_a[br_id] != cmp_id) { return; }
+    let flags = (int)ir.inst_c[cmp_id];
+    let ia = (int)ir.inst_a[cmp_id];
+    let ib = (int)ir.inst_b[cmp_id];
+    if ((flags & 512) != 0 || (int)ir.inst_op[ia] != IR_LOAD_LOCAL || (int)ir.inst_a[ia] != p0_lid || (int)ir.inst_op[ib] != IR_CONST) { return; }
+    let imm = (int)ir.inst_a[ib];
+    let bt = (int)ir.inst_b[br_id];
+    if (!x_fits_i32(imm) || b_end >= start + count || (int)ir.inst_blk[b_end] != bt) { return; }
+    let t_end = x_ir_blk_end(ir, start, count, b_end, bt);
+    let ret_p0 = false; let ret_imm = 0;
+    if (x_ir_entry_ret_val(ir, start, pos, t_end, p0_lid, &ret_p0, &ret_imm) == 0) { return; }
+    let arg0 = x_reg_arg(x.target, 0);
+    x_alu_ri(x, 7, arg0, imm);
+    let l_pro = x_fresh_label(x);
+    x_jcc_label(x, x_ir_inv_jcc_byte(flags & 255, (flags & 256) != 0), l_pro);
+    if (ret_p0) { x_mov_rr(x, 0, arg0); } else { x_mov_ri64(x, 0, ret_imm); }
+    x_u8(x, 195);
+    x_mark_label(x, l_pro);
+}
+
 void x_ir_emit_fn(struct X64* x, int fid) {
     let ir = x.ir;
     let rank = x_ir_fn_entry_rank(x, fid);
@@ -636,19 +967,22 @@ void x_ir_emit_fn(struct X64* x, int fid) {
     let is_isr = (int)x.ast.fn_is_interrupt[fid];
     x_ir_analyze_fn(x, fid);
     x_ir_init_fn_blks(x, fid);
+    let start = (int)ir.fn_inst_start[fid];
+    let count = (int)ir.fn_inst_len[fid];
+    x.cur_fn_start = start;
+    x.cur_fn_count = count;
     let elide = 0;
     if (is_isr != 0) { x_isr_prologue(x, x.cur_frame); }
     else {
         if (x.cur_frame == 0 && x.used_callee_mask == 0 && x.used_xmm_mask == 0 && x.cur_out_bytes == 0 && x.trace_enabled == 0 && x.fn_has_intrin == 0 && x.fn_has_call == 0 && (int)x.ast.fn_param_len[fid] <= abi_reg_count(x.target)) {
             elide = 1;
         }
+        if (elide == 0) { x_ir_try_entry_guard(x, fid); }
         x_prologue_saved(x, x.cur_frame, x.used_callee_mask, x.cur_out_bytes, elide);
         x_save_xmm_regs(x, x.used_xmm_mask, x.xmm_save_off);
         x_ir_spill_params(x, fid);
         x_ir_emit_trace(x, fid, "-> ", 0);
     }
-    let start = (int)ir.fn_inst_start[fid];
-    let count = (int)ir.fn_inst_len[fid];
     let cur_b = -1;
     let i = 0;
     let steps = 0;

@@ -301,14 +301,15 @@ int a64_can_inline_const(struct Arm64* a, int start, int count, int id) {
     let imm12_ok = val >= 0 && val <= 4095;
     let need = (int)a.val_use[id];
     if (need == 0) { return 2; }
-    let blk = (int)ir.inst_blk[id];
+    let end = start + count;
+    let max_j = id + 512;
+    if (max_j < end) { end = max_j; }
     let seen = 0;
     let j = id + 1;
-    let end = start + count;
     let steps = 0;
     while (steps < limit_ir_insts()) {
         steps += 1;
-        if (j >= end || (int)ir.inst_blk[j] != blk) {
+        if (j >= end) {
             if (seen != need) { return 0; }
             return a64_const_skip_kind(imm12_ok);
         }
