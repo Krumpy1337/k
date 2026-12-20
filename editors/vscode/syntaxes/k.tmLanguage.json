@@ -18,16 +18,31 @@
       "include": "#numbers"
     },
     {
-      "include": "#declarations"
+      "include": "#type_declarations"
     },
     {
-      "include": "#builtins"
+      "include": "#const_declarations"
+    },
+    {
+      "include": "#attributes"
     },
     {
       "include": "#keywords"
     },
     {
       "include": "#types"
+    },
+    {
+      "include": "#builtins"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#member_access"
+    },
+    {
+      "include": "#constants"
     },
     {
       "include": "#operators"
@@ -41,14 +56,24 @@
       "patterns": [
         {
           "name": "comment.line.double-slash.k",
-          "match": "//.*$"
+          "match": "//.*$",
+          "captures": {
+            "0": {
+              "patterns": [
+                {
+                  "name": "keyword.codetag.notation.k",
+                  "match": "\\b(?:TODO|FIXME|NOTE|SAFETY|HACK|XXX)\\b"
+                }
+              ]
+            }
+          }
         }
       ]
     },
     "strings": {
       "name": "string.quoted.double.k",
       "begin": "\"",
-      "end": "\"",
+      "end": "\"|$",
       "patterns": [
         {
           "name": "constant.character.escape.k",
@@ -59,11 +84,11 @@
     "characters": {
       "name": "constant.character.k",
       "begin": "'",
-      "end": "'",
+      "end": "'|$",
       "patterns": [
         {
           "name": "constant.character.escape.k",
-          "match": "\\\\(?:n|r|t|0|\\\\|')"
+          "match": "\\\\(?:n|r|t|0|\\\\|'|\")"
         }
       ]
     },
@@ -71,11 +96,108 @@
       "patterns": [
         {
           "name": "constant.numeric.hex.k",
-          "match": "\\b0[xX][0-9a-fA-F]+\\b"
+          "match": "\\b0[xX][0-9a-fA-F][0-9a-fA-F_]*\\b"
+        },
+        {
+          "name": "constant.numeric.binary.k",
+          "match": "\\b0[bB][01][01_]*\\b"
+        },
+        {
+          "name": "constant.numeric.float.k",
+          "match": "\\b[0-9][0-9_]*\\.(?!\\.)[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)?\\b"
         },
         {
           "name": "constant.numeric.integer.k",
-          "match": "\\b[0-9]+\\b"
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "type_declarations": {
+      "patterns": [
+        {
+          "match": "\\b(struct)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.struct.k"
+            },
+            "2": {
+              "name": "entity.name.type.struct.k"
+            }
+          }
+        },
+        {
+          "match": "\\b(enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.enum.k"
+            },
+            "2": {
+              "name": "entity.name.type.enum.k"
+            }
+          }
+        }
+      ]
+    },
+    "const_declarations": {
+      "patterns": [
+        {
+          "match": "\\b(const)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?==(?!=))",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.k"
+            },
+            "2": {
+              "name": "variable.other.constant.k"
+            }
+          }
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "name": "storage.modifier.attribute.k",
+          "match": "\\b(align)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.import.k",
+          "match": "\\bimport\\b"
+        },
+        {
+          "name": "keyword.control.k",
+          "match": "\\b(?:if|else|while|for|in|switch|match|case|default|break|continue|return)\\b"
+        },
+        {
+          "name": "keyword.control.wildcard.k",
+          "match": "(?<![A-Za-z0-9_])_(?=\\s*:)"
+        },
+        {
+          "name": "storage.type.k",
+          "match": "\\b(?:let|struct|enum)\\b"
+        },
+        {
+          "name": "storage.modifier.k",
+          "match": "\\b(?:const|static|extern|volatile|pure|interrupt|packed|align)\\b"
+        },
+        {
+          "name": "keyword.operator.sizeof.k",
+          "match": "\\bsizeof\\b"
+        },
+        {
+          "name": "constant.language.boolean.k",
+          "match": "\\b(?:true|false)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.primitive.k",
+          "match": "\\b(?:void|bool|char|int|u8|u16|u32|u64|i32|i64|f64)\\b"
         }
       ]
     },
@@ -83,43 +205,94 @@
       "patterns": [
         {
           "name": "support.function.builtin.k",
-          "match": "\\b(?:print|outb|inb|cli|sti|hlt|pause|read_cr0|read_cr2|read_cr3|read_cr4|write_cr0|write_cr3|write_cr4|lidt|sidt|invlpg|rdmsr|wrmsr|k_rt_reserve|k_rt_argc|k_rt_argv|k_rt_read_file|k_rt_write_file|k_rt_write|k_rt_exit|k_rt_panic)\\b(?=\\s*\\()"
+          "match": "\\b(?:print|assert|call_fn|inb|outb|inw|outw|inl|outl|cli|sti|hlt|pause|read_cr0|read_cr2|read_cr3|read_cr4|write_cr0|write_cr3|write_cr4|lgdt|lidt|sidt|ltr|invlpg|rdmsr|wrmsr|rdtsc|mfence|lfence|sfence|swapgs|read_rsp|xchg64|cmpxchg64|cpuid_eax|mmio_read8|mmio_read16|mmio_read32|mmio_read64|mmio_write8|mmio_write16|mmio_write32|mmio_write64|wfi|ic_iallu|read_cntfrq|psci_call)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "support.function.builtin.runtime.k",
+          "match": "\\b(?:k_rt_reserve|k_rt_argc|k_rt_argv|k_rt_read_file|k_rt_write_file|k_rt_write|k_rt_exit|k_rt_panic|k_rt_dlopen|k_rt_dlsym)\\b(?=\\s*\\()"
         }
       ]
     },
-    "keywords": {
+    "declarations": {
       "patterns": [
         {
-          "name": "keyword.control.k",
-          "match": "\\b(?:if|else|while|return|let)\\b"
+          "match": "\\b(?!(?:import|if|else|while|for|in|switch|match|case|default|break|continue|return|let|struct|enum|const|static|extern|volatile|pure|interrupt|packed|align|sizeof|true|false|void|bool|char|int|u8|u16|u32|u64|i32|i64|f64)\\b)([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\([^;{}]*\\)\\s*\\{)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.k"
+            }
+          }
         },
         {
-          "name": "constant.language.boolean.k",
-          "match": "\\b(?:true|false)\\b"
+          "match": "\\b(?!(?:import|if|else|while|for|in|switch|match|case|default|break|continue|return|let|struct|enum|const|static|extern|volatile|pure|interrupt|packed|align|sizeof|true|false|void|bool|char|int|u8|u16|u32|u64|i32|i64|f64)\\b)([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\([^;{}]*\\)\\s*;)",
+          "captures": {
+            "1": {
+              "name": "entity.name.function.k"
+            }
+          }
         },
         {
-          "name": "keyword.other.k",
-          "match": "\\b(?:struct|extern)\\b"
+          "match": "\\b(?!(?:import|if|else|while|for|in|switch|match|case|default|break|continue|return|let|struct|enum|const|static|extern|volatile|pure|interrupt|packed|align|sizeof|true|false|void|bool|char|int|u8|u16|u32|u64|i32|i64|f64)\\b)([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+          "captures": {
+            "1": {
+              "name": "support.function.k"
+            }
+          }
         }
       ]
     },
-    "types": {
+    "member_access": {
       "patterns": [
         {
-          "name": "storage.type.k",
-          "match": "\\b(?:int|char|void|u8|u16|u32|u64|i32|i64|bool)\\b"
-        },
+          "match": "(?<!\\.)(\\.)([A-Za-z_][A-Za-z0-9_]*)\\b(?!\\s*\\()",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.k"
+            },
+            "2": {
+              "name": "variable.other.property.k"
+            }
+          }
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
         {
-          "name": "storage.modifier.k",
-          "match": "\\bvolatile\\b"
+          "name": "constant.other.k",
+          "match": "\\b[A-Z][A-Z0-9_]+\\b"
         }
       ]
     },
     "operators": {
       "patterns": [
         {
-          "name": "keyword.operator.k",
-          "match": "<<=|>>=|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^=|==|!=|<=|>=|<<|>>|&&|\\|\\||[+*/%=<>&|^~!\\-]"
+          "name": "keyword.operator.range.k",
+          "match": "\\.\\."
+        },
+        {
+          "name": "keyword.operator.assignment.compound.k",
+          "match": "<<=|>>=|\\+=|-=|\\*=|/=|%=|&=|\\|=|\\^="
+        },
+        {
+          "name": "keyword.operator.comparison.k",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.logical.k",
+          "match": "&&|\\|\\||!"
+        },
+        {
+          "name": "keyword.operator.bitwise.k",
+          "match": "<<|>>|&|\\||\\^|~"
+        },
+        {
+          "name": "keyword.operator.assignment.k",
+          "match": "="
+        },
+        {
+          "name": "keyword.operator.arithmetic.k",
+          "match": "[+*/%\\-]"
         }
       ]
     },
@@ -139,50 +312,15 @@
         },
         {
           "name": "punctuation.accessor.k",
-          "match": "\\."
+          "match": "\\.(?!\\.)"
+        },
+        {
+          "name": "punctuation.separator.colon.k",
+          "match": ":"
         },
         {
           "name": "punctuation.terminator.k",
           "match": ";"
-        }
-      ]
-    },
-    "declarations": {
-      "patterns": [
-        {
-          "match": "\\b(struct)\\s+([A-Za-z_][A-Za-z0-9_]*)",
-          "captures": {
-            "1": {
-              "name": "storage.type.k"
-            },
-            "2": {
-              "name": "entity.name.type.k"
-            }
-          }
-        },
-        {
-          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\([^;{}]*\\)\\s*\\{)",
-          "captures": {
-            "1": {
-              "name": "entity.name.function.k"
-            }
-          }
-        },
-        {
-          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\([^;{}]*\\)\\s*;)",
-          "captures": {
-            "1": {
-              "name": "entity.name.function.k"
-            }
-          }
-        },
-        {
-          "match": "\\b([A-Za-z_][A-Za-z0-9_]*)\\s*(?=\\()",
-          "captures": {
-            "1": {
-              "name": "support.function.k"
-            }
-          }
         }
       ]
     }

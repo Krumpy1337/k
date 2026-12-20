@@ -89,7 +89,7 @@
       "patterns": [
         {
           "name": "keyword.control.instruction.k-assembly",
-          "match": "\\b(?:adc|add|and|call|cld|cli|cmp|div|hlt|imul|in|inc|int|iretq|jc|jz|jmp|j[abeclgmnopsz]+|lea|lgdt|lidt|ljmp|mov|movb|movl|movq|movw|movzbq|or|out|pause|pop|push|rep|ret|rdmsr|shl|shr|stosl|stosq|sub|test|wrmsr|xor)\\b"
+          "match": "\\b(?:adc|add|adr|adrp|and|asr|b|bl|blr|br|call|cbnz|cbz|cld|cli|cmp|cmpxchg|cpuid|cset|div|dmb|dsb|eor|hlt|ic|imul|in|inc|int|iretq|isb|jc|jz|jmp|j[abeclgmnopsz]+|ldp|ldr|ldrb|ldrh|lea|lfence|lgdt|lidt|ljmp|lsl|lsr|madd|mfence|mov|movb|movk|movl|movn|movq|movw|movz|movzbq|mrs|msr|msub|mul|mvn|nop|or|orr|out|pause|pop|push|rdmsr|rdtsc|rep|ret|sdiv|sfence|shl|shr|stosl|stosq|stp|str|strb|strh|sub|svc|swapgs|syscall|sysretq|tbnz|tbz|test|tlbi|tst|udiv|wfi|wrmsr|xchg|xor|yield)\\b"
         }
       ]
     },
@@ -98,6 +98,10 @@
         {
           "name": "variable.language.register.k-assembly",
           "match": "%(?:rax|rbx|rcx|rdx|rsi|rdi|rbp|rsp|r8|r9|r10|r11|r12|r13|r14|r15|eax|ebx|ecx|edx|esi|edi|ebp|esp|ax|bx|cx|dx|si|di|sp|bp|al|bl|cl|dl|cr0|cr2|cr3|cr4|cs|ds|es|ss|fs|gs)\\b"
+        },
+        {
+          "name": "variable.language.register.aarch64.k-assembly",
+          "match": "\\b(?:[xw](?:[0-9]|[12][0-9]|30)|sp|xzr|wzr|lr|fp)\\b"
         }
       ]
     },
