@@ -102,8 +102,10 @@ Standalone Hello World `.exe`: **3,072 B** (K) vs 9,728 B (`MSVC /MD`) / 111,104
 
 ## Repository map
 
-- `compiler/`: 35-module self-hosted K compiler (`core/`, `frontend/`, `lint/`, `ir/`, `backend/asm/`, `backend/x64/`, `format/`, `debug/`, `cli/`)
-- `tools/`: `kc.k` pure-K C-to-K transpiler
+- `src/compiler/`: 39-module self-hosted K compiler (`core/`, `frontend/`, `lint/`, `ir/`, `backend/`, `format/`, `debug/`, `cli/`)
+- `src/lib/`: standard library layers (`core/`: `slice.k`, `arena_pool.k`, `fmt.k`; `sys/`: `win32.k`, `linux.k`, `krumpyos.k`; `desktop/`: `window.k`, `gfx2d.k`, `net.k`)
+- `src/std/`: core standard helpers (`io.k`, `limits.k`, `math.k`, `mem.k`, `str.k`)
+- `src/tools/`: `kc.k` pure-K C-to-K transpiler
 - `bench/`: `loop.k` throughput benchmark (`scripts/bench-k.sh`)
 - `packaging/`: Linux `install.sh` / `uninstall.sh` and Windows WiX MSI (`k.wxs`)
 - `scripts/`: self-hosting (`build-selfhost.ps1`, `build-release.sh`), test runners (`test-k.sh`, `test-debug.ps1`, `test-kernel.ps1`), and `kc.ps1`

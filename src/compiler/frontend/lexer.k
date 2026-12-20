@@ -1,9 +1,9 @@
 struct Tokens {
-    u64* kind;
-    u64* start;
-    u64* end;
+    u8* kind;
+    u32* start;
+    u32* end;
     u64* value;
-    u64* file;
+    u32* file;
     int len;
     int cap;
 }
@@ -11,11 +11,11 @@ struct Tokens {
 void tokens_init(struct Tokens* tokens, struct Arena* arena) {
     tokens.cap = limit_tokens();
     tokens.len = 0;
-    tokens.kind = arena_words(arena, tokens.cap);
-    tokens.start = arena_words(arena, tokens.cap);
-    tokens.end = arena_words(arena, tokens.cap);
+    tokens.kind = arena_bytes(arena, tokens.cap);
+    tokens.start = arena_u32s(arena, tokens.cap);
+    tokens.end = arena_u32s(arena, tokens.cap);
     tokens.value = arena_words(arena, tokens.cap);
-    tokens.file = arena_words(arena, tokens.cap);
+    tokens.file = arena_u32s(arena, tokens.cap);
 }
 
 void token_push(struct Tokens* tokens, int kind, int start, int end, int value, int file) {
@@ -23,11 +23,11 @@ void token_push(struct Tokens* tokens, int kind, int start, int end, int value, 
         fail_capacity("tokens", tokens.cap);
     }
     let id = tokens.len;
-    tokens.kind[id] = (u64)kind;
-    tokens.start[id] = (u64)start;
-    tokens.end[id] = (u64)end;
+    tokens.kind[id] = (u8)kind;
+    tokens.start[id] = (u32)start;
+    tokens.end[id] = (u32)end;
     tokens.value[id] = (u64)value;
-    tokens.file[id] = (u64)file;
+    tokens.file[id] = (u32)file;
     tokens.len = id + 1;
 }
 
@@ -41,9 +41,9 @@ bool token_closed(struct Tokens* tokens, int id) {
 }
 
 void token_fail(struct Tokens* tokens, int id, int code, int byte, int end) {
-    tokens.kind[id] = (u64)49;
+    tokens.kind[id] = (u8)49;
     tokens.value[id] = (u64)(code * 256 + byte);
-    tokens.end[id] = (u64)end;
+    tokens.end[id] = (u32)end;
 }
 
 int byte_at(u8* source, int len, int at) {
@@ -413,7 +413,7 @@ int lex_char(struct Tokens* tokens, u8* source, int len, int at, int file) {
         token_fail(tokens, id, 4, 0, pos + 1);
         return pos + 1;
     }
-    tokens.end[id] = (u64)(pos + 1);
+    tokens.end[id] = (u32)(pos + 1);
     return pos + 1;
 }
 
@@ -436,7 +436,7 @@ int string_step(struct Tokens* tokens, int id, u8* source, int len, int at) {
         return at;
     }
     if (value == 34) {
-        tokens.end[id] = (u64)(at + 1);
+        tokens.end[id] = (u32)(at + 1);
         return at + 1;
     }
     if (value == 92) {

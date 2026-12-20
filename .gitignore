@@ -20,6 +20,13 @@
 *.tar.gz
 *.zip
 *.vsix
+.k_run*
+*.efi
+*.EFI
+*.iso
+*.img
+.cache/
+__pycache__/
 
 # Secrets & local environment
 .env

@@ -14,7 +14,7 @@ if (Get-Command k -ErrorAction SilentlyContinue) {
     throw "No installed 'k.exe' found. Install dist\k-0.1.0-x64.msi or bootstrap from ..\k-bootstrap."
 }
 
-$sources = Get-Content (Join-Path $root "compiler\sources.txt") | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
+$sources = Get-Content (Join-Path $root "src\compiler\sources.txt") | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne "" }
 
 Write-Host "=== Host -> Stage 1 (using $kBin) ==="
 & $kBin build @sources -o (Join-Path $build "k-stage1.exe") x86_64-windows

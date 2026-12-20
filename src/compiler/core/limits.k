@@ -1,5 +1,5 @@
 int limit_arena_bytes() {
-    return 134217728;
+    return 100663296;
 }
 
 int limit_source_files() {

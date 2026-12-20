@@ -17,17 +17,27 @@ int x_ir_rt_id_for_fn(struct X64* x, int fid) {
 
 void x_ir_load_val(struct X64* x, int id, int reg) {
     let ir = x.ir;
-    if ((int)ir.inst_op[id] == IR_LOAD_LOCAL && (int)x.val_skip[id] == 1) {
+    let op = (int)ir.inst_op[id];
+    if (op == IR_CONST && (int)x.val_skip[id] == 2) {
+        x_mov_ri64(x, reg, (int)ir.inst_a[id]);
+        return;
+    }
+    if (op == IR_LOAD_LOCAL && (int)x.val_skip[id] == 1) {
         x_mov_rr(x, reg, (int)x.local_reg[(int)ir.inst_a[id]]);
         return;
     }
     x_mov_rbp_load_r(x, reg, 8, false, 0 - (int)x.val_slot[id]);
 }
 
-void x_ir_store_rax(struct X64* x, int id) {
+int x_ir_store_rax(struct X64* x, int id) {
+    if ((int)x.val_reg[id] > 0) {
+        x_mov_rr(x, (int)x.val_reg[id], 0);
+        return 2;
+    }
     if ((int)x.val_use[id] > 0) {
         x_mov_rbp_store(x, 8, 0 - (int)x.val_slot[id]);
     }
+    return 1;
 }
 
 void x_ir_setcc_op(struct X64* x, int op, bool is_signed) {
@@ -75,6 +85,17 @@ void x_ir_apply_binop(struct X64* x, int op, bool is_signed, int src) {
     if (is_signed) { x_u8(x, 248); } else { x_u8(x, 232); }
 }
 
+void x_ir_apply_binop_imm(struct X64* x, int op, bool is_signed, int imm) {
+    if (op == IR_ADD) { x_alu_ri(x, 0, 0, imm); return; }
+    if (op == IR_SUB) { x_alu_ri(x, 5, 0, imm); return; }
+    if (op == IR_MUL) { x_imul_ri32(x, 0, imm); return; }
+    if (op == IR_AND) { x_alu_ri(x, 4, 0, imm); return; }
+    if (op == IR_OR) { x_alu_ri(x, 1, 0, imm); return; }
+    if (op == IR_XOR) { x_alu_ri(x, 6, 0, imm); return; }
+    if (op == IR_SHL) { x_shift_ri8(x, 4, 0, imm); return; }
+    if (is_signed) { x_shift_ri8(x, 7, 0, imm); } else { x_shift_ri8(x, 5, 0, imm); }
+}
+
 void x_ir_f64_op(struct X64* x, int op, bool is_cmp, int tok_op) {
     x_mov_rr(x, 1, 10);
     x_u8(x, 102); x_u8(x, 72); x_u8(x, 15); x_u8(x, 110); x_u8(x, 192);
@@ -120,14 +141,20 @@ int x_ir_emit_cmp(struct X64* x, int start, int count, int id) {
     let flags = (int)ir.inst_c[id];
     let op = flags & 255;
     let is_s = (flags & 256) != 0;
-    x_ir_load_val(x, (int)ir.inst_a[id], 0);
-    x_ir_load_val(x, (int)ir.inst_b[id], 10);
+    let ia = (int)ir.inst_a[id];
+    let ib = (int)ir.inst_b[id];
+    x_ir_load_val(x, ia, 0);
     if ((flags & 512) != 0) {
+        x_ir_load_val(x, ib, 10);
         x_ir_f64_op(x, 0, true, op);
-        x_ir_store_rax(x, id);
-        return 1;
+        return x_ir_store_rax(x, id);
     }
-    x_alu_rr(x, 57, 0, 10);
+    if ((int)ir.inst_op[ib] == IR_CONST && (int)x.val_skip[ib] == 2) {
+        x_alu_ri(x, 7, 0, (int)ir.inst_a[ib]);
+    } else {
+        x_ir_load_val(x, ib, 10);
+        x_alu_rr(x, 57, 0, 10);
+    }
     let fuse_br = id + 1 < start + count && (int)x.val_use[id] == 1;
     if (fuse_br && (int)ir.inst_blk[id + 1] == (int)ir.inst_blk[id] && (int)ir.inst_op[id + 1] == IR_BR && (int)ir.inst_a[id + 1] == id) {
         let bt = (int)ir.inst_b[id + 1];
@@ -140,8 +167,7 @@ int x_ir_emit_cmp(struct X64* x, int start, int count, int id) {
         return 2;
     }
     x_ir_setcc_op(x, op, is_s);
-    x_ir_store_rax(x, id);
-    return 1;
+    return x_ir_store_rax(x, id);
 }
 
 void x_ir_emit_print(struct X64* x, int str_expr) {
@@ -175,13 +201,13 @@ void x_ir_emit_assert(struct X64* x, int tok) {
     x_mark_label(x, l_ok);
 }
 
-void x_ir_emit_intrinsic(struct X64* x, int id) {
+int x_ir_emit_intrinsic(struct X64* x, int id) {
     let ir = x.ir;
     let bid = (int)ir.inst_a[id];
     let argc = (int)ir.inst_b[id];
-    if (bid == -53) { x_u8(x, 244); x_mov_ri32(x, 0, 0); x_ir_store_rax(x, id); return; }
-    if (bid == -54 || bid == -56) { x_mov_ri32(x, 0, 0); x_ir_store_rax(x, id); return; }
-    if (bid == -55) { x_mov_ri32(x, 0, 1000000000); x_ir_store_rax(x, id); return; }
+    if (bid == -53) { x_u8(x, 244); x_mov_ri32(x, 0, 0); return x_ir_store_rax(x, id); }
+    if (bid == -54 || bid == -56) { x_mov_ri32(x, 0, 0); return x_ir_store_rax(x, id); }
+    if (bid == -55) { x_mov_ri32(x, 0, 1000000000); return x_ir_store_rax(x, id); }
     let i = 0;
     let steps = 0;
     while (steps < limit_args()) {
@@ -191,14 +217,14 @@ void x_ir_emit_intrinsic(struct X64* x, int id) {
             x_emit_kernel_builtin(x, bid);
             x_pop_r(x, 0);
             x.stack_depth = 0;
-            x_ir_store_rax(x, id);
-            return;
+            return x_ir_store_rax(x, id);
         }
         x_ir_load_val(x, (int)x.arg_vals[i], 0);
         x_push_r(x, 0);
         i += 1;
     }
     fail_steps("x64 ir intrin", limit_args());
+    return 1;
 }
 
 void x_ir_emit_ctrl(struct X64* x, int op, int id) {
@@ -231,68 +257,64 @@ void x_ir_emit_ctrl(struct X64* x, int op, int id) {
     }
 }
 
-void x_ir_emit_call_or_mem(struct X64* x, int op, int id) {
+int x_ir_emit_call_or_mem(struct X64* x, int op, int id) {
     let ir = x.ir;
     let ty = (int)ir.inst_ty[id];
     let sz = ast_type_size(x.ast, ty);
     if (op == IR_CALL_IND) {
         x_ir_load_val(x, (int)ir.inst_a[id], 0);
         x_u8(x, 255); x_u8(x, 208);
-        x_ir_store_rax(x, id);
-        return;
+        return x_ir_store_rax(x, id);
     }
-    if (op == IR_INTRINSIC) { x_ir_emit_intrinsic(x, id); return; }
+    if (op == IR_INTRINSIC) { return x_ir_emit_intrinsic(x, id); }
     if (op == IR_CALL) {
         let callee = (int)ir.inst_a[id];
-        if (callee == -10) { x_ir_emit_print(x, (int)ir.inst_b[id]); return; }
-        if (callee == -28) { x_ir_emit_assert(x, (int)ir.inst_b[id]); return; }
-        if (callee < 0) { return; }
+        if (callee == -10) { x_ir_emit_print(x, (int)ir.inst_b[id]); return 1; }
+        if (callee == -28) { x_ir_emit_assert(x, (int)ir.inst_b[id]); return 1; }
+        if (callee < 0) { return 1; }
         if ((int)x.ast.fn_is_extern[callee] != 0) { x_call_rel(x, 4, x_ir_rt_id_for_fn(x, callee)); }
         else { x_call_rel(x, 2, callee); }
-        x_ir_store_rax(x, id);
-        return;
+        return x_ir_store_rax(x, id);
     }
     if (op == IR_LOAD_MEM || op == IR_LOAD_VOL) {
         x_ir_load_val(x, (int)ir.inst_a[id], 10);
         x_mov_mem_load(x, sz, ty_is_signed(ty), 10);
-        x_ir_store_rax(x, id);
-        return;
+        return x_ir_store_rax(x, id);
     }
     if (op == IR_STORE_MEM || op == IR_STORE_VOL) {
         x_ir_load_val(x, (int)ir.inst_a[id], 10);
         x_ir_load_val(x, (int)ir.inst_b[id], 0);
         x_mov_mem_store(x, sz, 10);
-        return;
+        return 1;
     }
     x_ir_emit_ctrl(x, op, id);
+    return 1;
 }
 
-void x_ir_emit_unary_addr(struct X64* x, int op, int id) {
+int x_ir_emit_unary_addr(struct X64* x, int op, int id) {
     let ir = x.ir;
     let ty = (int)ir.inst_ty[id];
     if (op == IR_NEG) {
         x_ir_load_val(x, (int)ir.inst_a[id], 0);
         if (ty_is_float(ty)) { x_mov_ri64(x, 10, (int)((u64)1 << (u64)63)); x_alu_rr(x, 49, 0, 10); }
         else { x_u8(x, 72); x_u8(x, 247); x_u8(x, 216); }
-        x_ir_store_rax(x, id);
-        return;
+        return x_ir_store_rax(x, id);
     }
-    if (op == IR_NOT) { x_ir_load_val(x, (int)ir.inst_a[id], 0); x_u8(x, 72); x_u8(x, 247); x_u8(x, 208); x_ir_store_rax(x, id); return; }
+    if (op == IR_NOT) { x_ir_load_val(x, (int)ir.inst_a[id], 0); x_u8(x, 72); x_u8(x, 247); x_u8(x, 208); return x_ir_store_rax(x, id); }
     if (op == IR_LNOT) {
         x_ir_load_val(x, (int)ir.inst_a[id], 0);
         x_u8(x, 72); x_u8(x, 133); x_u8(x, 192);
         x_setcc_al(x, 148);
-        x_ir_store_rax(x, id);
-        return;
+        return x_ir_store_rax(x, id);
     }
-    if (op == IR_CAST) { x_ir_load_val(x, (int)ir.inst_a[id], 0); x_ir_cast_rax(x, (int)ir.inst_b[id], ty); x_ir_store_rax(x, id); return; }
-    if (op == IR_ADDR_LOCAL) { x_lea_rbp(x, 0, 0 - (int)x.local_slot[(int)ir.inst_a[id]]); x_ir_store_rax(x, id); return; }
-    if (op == IR_ADDR_GLOBAL) { x_lea_rip(x, 0, 6, 4096 + (int)x.ast.global_offset[(int)ir.inst_a[id]]); x_ir_store_rax(x, id); return; }
-    if (op == IR_ADDR_FN) { x_lea_rip(x, 0, 2, (int)ir.inst_a[id]); x_ir_store_rax(x, id); return; }
-    if (op == IR_STR) { x_lea_rip(x, 0, 3, x_add_str_tok(x, (int)ir.inst_a[id])); x_ir_store_rax(x, id); return; }
-    if (op == IR_BLK_ARG) { x_ir_load_val(x, (int)ir.inst_b[id], 0); x_mov_rbp_store(x, 8, 0 - (int)x.blk_slot[(int)ir.inst_a[id]]); return; }
-    if (op == IR_BLK_PARAM) { x_mov_rbp_load(x, 8, false, 0 - (int)x.blk_slot[(int)ir.inst_a[id]]); x_ir_store_rax(x, id); return; }
-    x_ir_emit_call_or_mem(x, op, id);
+    if (op == IR_CAST) { x_ir_load_val(x, (int)ir.inst_a[id], 0); x_ir_cast_rax(x, (int)ir.inst_b[id], ty); return x_ir_store_rax(x, id); }
+    if (op == IR_ADDR_LOCAL) { x_lea_rbp(x, 0, 0 - (int)x.local_slot[(int)ir.inst_a[id]]); return x_ir_store_rax(x, id); }
+    if (op == IR_ADDR_GLOBAL) { x_lea_rip(x, 0, 6, 4096 + (int)x.ast.global_offset[(int)ir.inst_a[id]]); return x_ir_store_rax(x, id); }
+    if (op == IR_ADDR_FN) { x_lea_rip(x, 0, 2, (int)ir.inst_a[id]); return x_ir_store_rax(x, id); }
+    if (op == IR_STR) { x_lea_rip(x, 0, 3, x_add_str_tok(x, (int)ir.inst_a[id])); return x_ir_store_rax(x, id); }
+    if (op == IR_BLK_ARG) { x_ir_load_val(x, (int)ir.inst_b[id], 0); x_mov_rbp_store(x, 8, 0 - (int)x.blk_slot[(int)ir.inst_a[id]]); return 1; }
+    if (op == IR_BLK_PARAM) { x_mov_rbp_load(x, 8, false, 0 - (int)x.blk_slot[(int)ir.inst_a[id]]); return x_ir_store_rax(x, id); }
+    return x_ir_emit_call_or_mem(x, op, id);
 }
 
 int x_ir_emit_inst(struct X64* x, int start, int count, int id) {
@@ -300,11 +322,11 @@ int x_ir_emit_inst(struct X64* x, int start, int count, int id) {
     let op = (int)ir.inst_op[id];
     if (op == IR_NOP || (int)x.val_skip[id] != 0) { return 1; }
     if (op == IR_CONST) {
-        if ((int)x.val_use[id] > 0) { x_mov_ri64(x, 0, (int)ir.inst_a[id]); x_ir_store_rax(x, id); }
+        if ((int)x.val_use[id] > 0) { x_mov_ri64(x, 0, (int)ir.inst_a[id]); return x_ir_store_rax(x, id); }
         return 1;
     }
     if (op == IR_COPY) {
-        if ((int)x.val_use[id] > 0) { x_ir_load_val(x, (int)ir.inst_a[id], 0); x_ir_store_rax(x, id); }
+        if ((int)x.val_use[id] > 0) { x_ir_load_val(x, (int)ir.inst_a[id], 0); return x_ir_store_rax(x, id); }
         return 1;
     }
     if (op == IR_LOAD_LOCAL) {
@@ -316,8 +338,7 @@ int x_ir_emit_inst(struct X64* x, int start, int count, int id) {
             let lty = (int)x.ast.local_type[lid];
             x_mov_rbp_load(x, ast_type_size(x.ast, lty), ty_is_signed(lty), 0 - (int)x.local_slot[lid]);
         }
-        x_ir_store_rax(x, id);
-        return 1;
+        return x_ir_store_rax(x, id);
     }
     if (op == IR_STORE_LOCAL) {
         let lid = (int)ir.inst_a[id];
@@ -328,17 +349,23 @@ int x_ir_emit_inst(struct X64* x, int start, int count, int id) {
         return 1;
     }
     if (ir_op_is_bin(op)) {
-        x_ir_load_val(x, (int)ir.inst_a[id], 0);
-        x_ir_load_val(x, (int)ir.inst_b[id], 10);
+        let ia = (int)ir.inst_a[id];
+        let ib = (int)ir.inst_b[id];
         let ty = (int)ir.inst_ty[id];
-        if (ty_is_float(ty)) { x_ir_f64_op(x, op, false, 0); }
-        else { x_ir_apply_binop(x, op, ty_is_signed(ty), 10); }
-        x_ir_store_rax(x, id);
-        return 1;
+        x_ir_load_val(x, ia, 0);
+        if (ty_is_float(ty)) {
+            x_ir_load_val(x, ib, 10);
+            x_ir_f64_op(x, op, false, 0);
+        } else if ((int)ir.inst_op[ib] == IR_CONST && (int)x.val_skip[ib] == 2) {
+            x_ir_apply_binop_imm(x, op, ty_is_signed(ty), (int)ir.inst_a[ib]);
+        } else {
+            x_ir_load_val(x, ib, 10);
+            x_ir_apply_binop(x, op, ty_is_signed(ty), 10);
+        }
+        return x_ir_store_rax(x, id);
     }
     if (op == IR_CMP) { return x_ir_emit_cmp(x, start, count, id); }
-    x_ir_emit_unary_addr(x, op, id);
-    return 1;
+    return x_ir_emit_unary_addr(x, op, id);
 }
 
 void x_ir_spill_params(struct X64* x, int fid) {
@@ -393,6 +420,24 @@ void x_ir_finish_fn_blks(struct X64* x, int fid) {
     fail_steps("x64 ir finish blks", limit_ir_blocks());
 }
 
+void x_ir_emit_trace(struct X64* x, int fid, char* prefix, int save_rax) {
+    if (x.trace_enabled == 0) { return; }
+    if (save_rax != 0) { x_push_r(x, 0); x_sub_ri32(x, 4, 8); }
+    let ro_off = x_ro_trace_msg(x, prefix, (int)x.ast.fn_file[fid], (int)x.ast.fn_start[fid], (int)x.ast.fn_end[fid]);
+    let mlen = x.rodata_len - ro_off - 1;
+    if (x.target != 0) {
+        x_mov_ri32(x, x_reg_arg(x.target, 0), 2);
+        x_lea_rip(x, x_reg_arg(x.target, 1), 3, ro_off);
+        x_mov_ri32(x, x_reg_arg(x.target, 2), mlen);
+        x_call_rel(x, 4, 5);
+    } else {
+        x_mov_ri32(x, 0, 1); x_mov_ri32(x, 7, 2);
+        x_lea_rip(x, 6, 3, ro_off); x_mov_ri32(x, 2, mlen);
+        x_syscall(x);
+    }
+    if (save_rax != 0) { x_add_ri32(x, 4, 8); x_pop_r(x, 0); }
+}
+
 void x_ir_emit_fn(struct X64* x, int fid) {
     let ir = x.ir;
     let rank = x_ir_fn_entry_rank(x, fid);
@@ -408,6 +453,7 @@ void x_ir_emit_fn(struct X64* x, int fid) {
         x_prologue_saved(x, x.cur_frame, x.used_callee_mask);
         if (x.cur_out_bytes > 0) { x_sub_ri32(x, 4, x.cur_out_bytes); }
         x_ir_spill_params(x, fid);
+        x_ir_emit_trace(x, fid, "-> ", 0);
     }
     let start = (int)ir.fn_inst_start[fid];
     let count = (int)ir.fn_inst_len[fid];
@@ -419,6 +465,7 @@ void x_ir_emit_fn(struct X64* x, int fid) {
         if (i >= count) {
             x_ir_finish_fn_blks(x, fid);
             x_mark_label(x, x.return_label);
+            if (is_isr == 0) { x_ir_emit_trace(x, fid, "<- ", 1); }
             if (is_isr != 0) { x_isr_epilogue(x); }
             else { x_epilogue_saved(x, x.cur_frame, x.used_callee_mask); }
             return;
@@ -442,7 +489,7 @@ void x_ir_emit_all_fns(struct X64* x) {
         if (i >= ast.fn_len) { return; }
         if ((int)ast.fn_is_extern[i] == 0 && (int)x.fn_reach[i] != 0) {
             x_ir_emit_fn(x, i);
-            x.fn_emitted[i] = (u64)1;
+            x.fn_emitted[i] = (u8)1;
         }
         i += 1;
     }

@@ -23,3 +23,7 @@ u8* arena_bytes(struct Arena* arena, int count) {
 u64* arena_words(struct Arena* arena, int count) {
     return (u64*)arena_bytes(arena, count * 8);
 }
+
+u32* arena_u32s(struct Arena* arena, int count) {
+    return (u32*)arena_bytes(arena, count * 4);
+}

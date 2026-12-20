@@ -100,7 +100,7 @@ int ir_emit_load(struct Ir* ir, int ty, int addr, bool is_vol) {
         return ir_emit_io(ir, IR_LOAD_VOL, ty, addr, 0, 0, false);
     }
     let id = ir_emit(ir, IR_LOAD_MEM, ty, addr, 0, 0);
-    ir.inst_mem[id] = (u64)ir.cur_mem;
+    ir.inst_mem[id] = (u32)ir.cur_mem;
     return id;
 }
 
@@ -110,7 +110,7 @@ int ir_emit_store(struct Ir* ir, int ty, int addr, int val, bool is_vol) {
     }
     let id = ir_emit(ir, IR_STORE_MEM, ty, addr, val, 0);
     ir.cur_mem += 1;
-    ir.inst_mem[id] = (u64)ir.cur_mem;
+    ir.inst_mem[id] = (u32)ir.cur_mem;
     return id;
 }
 

@@ -50,20 +50,22 @@ struct X64 {
     u64* sk_b;
     int sk_len;
 
-    u64* local_reg;
+    u8* local_reg;
     u64* local_slot;
-    u64* local_addr;
+    u8* local_addr;
     u64* local_uses;
-    u64* val_use;
-    u64* val_skip;
-    u64* val_slot;
+    u32* val_use;
+    u8* val_skip;
+    u32* val_slot;
+    u8* val_reg;
     u64* blk_next;
     u64* blk_slot;
+    u32* blk_weight;
     u64* arg_vals;
 
     u64* fn_inline;
-    u64* fn_reach;
-    u64* fn_emitted;
+    u8* fn_reach;
+    u8* fn_emitted;
     u64* opt_tok_owner;
     u64* opt_edge_start;
     u64* opt_edge_fill;
@@ -93,8 +95,8 @@ void x64_init_tables(struct X64* x, struct Arena* arena) {
 
     let fnc = limit_functions();
     x.fn_inline = arena_words(arena, fnc);
-    x.fn_reach = arena_words(arena, fnc);
-    x.fn_emitted = arena_words(arena, fnc);
+    x.fn_reach = arena_bytes(arena, fnc);
+    x.fn_emitted = arena_bytes(arena, fnc);
     x.opt_tok_owner = arena_words(arena, limit_tokens());
     x.opt_edge_start = arena_words(arena, fnc + 1);
     x.opt_edge_fill = arena_words(arena, fnc);
@@ -129,15 +131,17 @@ void x64_init(struct X64* x, struct Arena* arena, struct Ast* ast, struct Tokens
     x.cur_out_bytes = 0;
     x64_init_tables(x, arena);
 
-    x.local_reg = arena_words(arena, limit_locals());
+    x.local_reg = arena_bytes(arena, limit_locals());
     x.local_slot = arena_words(arena, limit_locals());
-    x.local_addr = arena_words(arena, limit_locals());
+    x.local_addr = arena_bytes(arena, limit_locals());
     x.local_uses = arena_words(arena, limit_locals());
-    x.val_use = arena_words(arena, limit_ir_insts());
-    x.val_skip = arena_words(arena, limit_ir_insts());
-    x.val_slot = arena_words(arena, limit_ir_insts());
+    x.val_use = arena_u32s(arena, limit_ir_insts());
+    x.val_skip = arena_bytes(arena, limit_ir_insts());
+    x.val_slot = arena_u32s(arena, limit_ir_insts());
+    x.val_reg = arena_bytes(arena, limit_ir_insts());
     x.blk_next = arena_words(arena, limit_ir_blocks());
     x.blk_slot = arena_words(arena, limit_ir_blocks());
+    x.blk_weight = arena_u32s(arena, limit_ir_blocks());
     x.arg_vals = arena_words(arena, 8);
 
     let ec = limit_eval_stack();

@@ -22,21 +22,21 @@ void a64_count_uses_one(struct Arm64* a, int start, int id) {
     let ia = (int)ir.inst_a[id];
     let ib = (int)ir.inst_b[id];
     if (op == IR_COPY || op == IR_NEG || op == IR_NOT || op == IR_LNOT || op == IR_CAST || op == IR_LOAD_MEM || op == IR_LOAD_VOL || op == IR_RET || op == IR_BR || op == IR_CALL_IND) {
-        if (ia >= start) { a.val_use[ia] = a.val_use[ia] + (u64)1; }
+        if (ia >= start) { a.val_use[ia] = (u32)((int)a.val_use[ia] + 1); }
     }
     if (ir_op_is_bin(op) || op == IR_CMP || op == IR_STORE_MEM || op == IR_STORE_VOL) {
-        if (ia >= start) { a.val_use[ia] = a.val_use[ia] + (u64)1; }
-        if (ib >= start) { a.val_use[ib] = a.val_use[ib] + (u64)1; }
+        if (ia >= start) { a.val_use[ia] = (u32)((int)a.val_use[ia] + 1); }
+        if (ib >= start) { a.val_use[ib] = (u32)((int)a.val_use[ib] + 1); }
     }
     if (op == IR_STORE_LOCAL) {
         a.local_uses[ia] = a.local_uses[ia] + (u64)1;
-        if (ib >= start) { a.val_use[ib] = a.val_use[ib] + (u64)1; }
+        if (ib >= start) { a.val_use[ib] = (u32)((int)a.val_use[ib] + 1); }
     }
     if ((op == IR_ARG || op == IR_BLK_ARG) && ib >= start) {
-        a.val_use[ib] = a.val_use[ib] + (u64)1;
+        a.val_use[ib] = (u32)((int)a.val_use[ib] + 1);
     }
     if (op == IR_LOAD_LOCAL) { a.local_uses[ia] = a.local_uses[ia] + (u64)1; }
-    if (op == IR_ADDR_LOCAL) { a.local_addr[ia] = (u64)1; }
+    if (op == IR_ADDR_LOCAL) { a.local_addr[ia] = (u8)1; }
     if (op == IR_CALL || op == IR_CALL_IND) {
         if (op == IR_CALL && ia == -10) { a.has_print = 1; }
         a.cur_is_leaf = 0;
@@ -55,10 +55,10 @@ void a64_reset_vals(struct Arm64* a, int start, int count) {
     while (s2 < limit_ir_insts()) {
         s2 += 1;
         if (j >= count) { return; }
-        a.val_use[start + j] = (u64)0;
-        a.val_skip[start + j] = (u64)0;
-        a.val_slot[start + j] = (u64)0;
-        a.val_reg[start + j] = (u64)0;
+        a.val_use[start + j] = (u32)0;
+        a.val_skip[start + j] = (u8)0;
+        a.val_slot[start + j] = (u32)0;
+        a.val_reg[start + j] = (u8)0;
         j += 1;
     }
     fail_steps("a64 reset vals", limit_ir_insts());
@@ -73,9 +73,9 @@ void a64_reset_fn_analysis(struct Arm64* a, int lstart, int nloc, int start, int
             a64_reset_vals(a, start, count);
             return;
         }
-        a.local_reg[lstart + i] = (u64)0;
+        a.local_reg[lstart + i] = (u8)0;
         a.local_slot[lstart + i] = (u64)0;
-        a.local_addr[lstart + i] = (u64)0;
+        a.local_addr[lstart + i] = (u8)0;
         a.local_uses[lstart + i] = (u64)0;
         i += 1;
     }
@@ -116,7 +116,7 @@ void a64_assign_regs(struct Arm64* a, int lstart, int nloc) {
             a.cur_saved = align_up(assigned, 2);
             return;
         }
-        a.local_reg[best] = (u64)(19 + assigned);
+        a.local_reg[best] = (u8)(19 + assigned);
         assigned += 1;
     }
     fail_steps("a64 assign regs", limit_ptr_depth());
@@ -232,10 +232,10 @@ void a64_mark_skips(struct Arm64* a, int start, int count) {
         let id = start + i;
         let op = (int)ir.inst_op[id];
         if (op == IR_LOAD_LOCAL && a64_can_skip_load(a, start, count, id)) {
-            a.val_skip[id] = (u64)1;
+            a.val_skip[id] = (u8)1;
         }
         if (op == IR_CONST) {
-            a.val_skip[id] = (u64)a64_can_inline_const(a, start, count, id);
+            a.val_skip[id] = (u8)a64_can_inline_const(a, start, count, id);
         }
         i += 1;
     }
@@ -278,7 +278,7 @@ void a64_try_fuse_mem(struct Arm64* a, int start, int id) {
     let sz = ast_type_size(a.ast, (int)ir.inst_ty[id]);
     if (sz == 1) {
         if (a64_op_safe_delay(a, base, addr, id) && a64_op_safe_delay(a, off, addr, id)) {
-            a.val_skip[addr] = (u64)4;
+            a.val_skip[addr] = (u8)4;
         }
         return;
     }
@@ -289,8 +289,8 @@ void a64_try_fuse_mem(struct Arm64* a, int start, int id) {
     if (kid < start || (int)ir.inst_op[kid] != IR_CONST || (int)ir.inst_a[kid] != sh) { return; }
     let idx = (int)ir.inst_a[off];
     if (a64_op_safe_delay(a, base, addr, id) && a64_op_safe_delay(a, idx, off, id)) {
-        a.val_skip[addr] = (u64)5;
-        a.val_skip[off] = (u64)6;
+        a.val_skip[addr] = (u8)5;
+        a.val_skip[off] = (u8)6;
     }
 }
 
@@ -362,11 +362,11 @@ bool a64_is_temp_candidate(struct Arm64* a, int start, int count, int id) {
     if (id + 1 < start + count && (int)a.val_use[id] == 1 && (int)ir.inst_blk[id + 1] == (int)ir.inst_blk[id]) {
         let nop = (int)ir.inst_op[id + 1];
         if (nop == IR_STORE_LOCAL && (int)ir.inst_b[id + 1] == id && (int)a.local_reg[(int)ir.inst_a[id + 1]] >= 19) {
-            a.val_reg[id] = (u64)1;
+            a.val_reg[id] = (u8)1;
             return false;
         }
         if (op == IR_CMP && nop == IR_BR && (int)ir.inst_a[id + 1] == id) {
-            a.val_reg[id] = (u64)1;
+            a.val_reg[id] = (u8)1;
             return false;
         }
     }
@@ -380,7 +380,7 @@ void a64_pick_temp_reg(struct Arm64* a, int id, int last) {
         steps += 1;
         if (k >= 7) { return; }
         if ((int)a.reg_end[k] <= id) {
-            a.val_reg[id] = (u64)(9 + k);
+            a.val_reg[id] = (u8)(9 + k);
             a.reg_end[k] = (u64)last;
             return;
         }
@@ -434,7 +434,7 @@ void a64_layout_val_slots(struct Arm64* a, int start, int count, int cur_init) {
         }
         let id = start + j;
         if ((int)a.val_skip[id] == 0 && (int)a.val_use[id] > 0 && (int)a.val_reg[id] == 0) {
-            a.val_slot[id] = (u64)cur;
+            a.val_slot[id] = (u32)cur;
             cur += 8;
         }
         j += 1;
@@ -546,7 +546,7 @@ void a64_clear_reach(struct Arm64* a) {
     while (steps < limit_functions()) {
         steps += 1;
         if (i >= a.ast.fn_len) { return; }
-        a.fn_reach[i] = (u64)0;
+        a.fn_reach[i] = (u8)0;
         i += 1;
     }
     fail_steps("a64 clear reach", limit_functions());
@@ -567,7 +567,7 @@ int a64_relax_fn_calls(struct Arm64* a, int fid, int qtail_init) {
         if (op == IR_CALL || op == IR_ADDR_FN) {
             let c = (int)ir.inst_a[id];
             if (c >= 0 && (int)a.ast.fn_is_extern[c] == 0 && (int)a.fn_reach[c] == 0) {
-                a.fn_reach[c] = (u64)1;
+                a.fn_reach[c] = (u8)1;
                 a.fn_q[qt] = (u64)c;
                 qt += 1;
             }
@@ -581,7 +581,7 @@ int a64_relax_fn_calls(struct Arm64* a, int fid, int qtail_init) {
 void a64_mark_reachable(struct Arm64* a) {
     a64_clear_reach(a);
     if (a.main_fn < 0) { return; }
-    a.fn_reach[a.main_fn] = (u64)1;
+    a.fn_reach[a.main_fn] = (u8)1;
     a.fn_q[0] = (u64)a.main_fn;
     let qh = 0;
     let qt = 1;

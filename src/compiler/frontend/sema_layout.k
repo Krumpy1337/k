@@ -20,6 +20,11 @@ struct Sema {
     u64* stk_id;
     u64* stk_scope;
     int stk_len;
+
+    u32* fn_ht;
+    u32* gl_ht;
+    u32* cn_ht;
+    int ht_ready;
 }
 
 void sema_init(struct Sema* s, struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* err) {
@@ -44,6 +49,75 @@ void sema_init(struct Sema* s, struct Arena* arena, struct Ast* ast, struct Toke
     s.stk_id = arena_words(arena, sc);
     s.stk_scope = arena_words(arena, sc);
     s.stk_len = 0;
+
+    s.fn_ht = arena_u32s(arena, 16384);
+    s.gl_ht = arena_u32s(arena, 8192);
+    s.cn_ht = arena_u32s(arena, 16384);
+    s.ht_ready = 0;
+}
+
+int sema_hash_span(struct Files* files, int fid, int st, int en) {
+    let src = file_source(files, fid);
+    let h = 216613626;
+    let i = st;
+    for (_ in 0..limit_message_bytes()) {
+        if (i >= en) { return h & 0x7FFFFFFF; }
+        h = (h ^ (int)src[i]) * 16777619;
+        i += 1;
+    }
+    return h & 0x7FFFFFFF;
+}
+
+void sema_ht_zero(u32* ht, int n) {
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_ir_blocks()) {
+        steps += 1;
+        if (i >= n) { return; }
+        ht[i] = (u32)0;
+        i += 1;
+    }
+    fail_steps("sema ht zero", limit_ir_blocks());
+}
+
+void sema_ht_insert(struct Sema* s, u32* ht, int mask, int kind, int idx, int f, int st, int en) {
+    let slot = sema_hash_span(s.files, f, st, en) & mask;
+    for (_ in 0..limit_message_bytes()) {
+        let cur = (int)ht[slot];
+        if (cur == 0) { ht[slot] = (u32)(idx + 1); return; }
+        let ci = cur - 1;
+        let eq = false;
+        if (kind == 0) { eq = span_equal(s.files, f, st, en, (int)s.ast.fn_file[ci], (int)s.ast.fn_start[ci], (int)s.ast.fn_end[ci]); }
+        if (kind == 1) { eq = span_equal(s.files, f, st, en, (int)s.ast.global_file[ci], (int)s.ast.global_start[ci], (int)s.ast.global_end[ci]); }
+        if (kind == 2) {
+            let ct = (int)s.ast.const_tok[ci];
+            eq = span_equal(s.files, f, st, en, (int)s.tokens.file[ct], (int)s.tokens.start[ct], (int)s.tokens.end[ct]);
+        }
+        if (eq) { return; }
+        slot = (slot + 1) & mask;
+    }
+    fail_steps("sema ht insert", limit_message_bytes());
+}
+
+void sema_build_sym_tables(struct Sema* s) {
+    sema_ht_zero(s.fn_ht, 16384);
+    sema_ht_zero(s.gl_ht, 8192);
+    sema_ht_zero(s.cn_ht, 16384);
+    let ast = s.ast;
+    for (i in 0..limit_functions()) {
+        if (i >= ast.fn_len) { break; }
+        sema_ht_insert(s, s.fn_ht, 16383, 0, i, (int)ast.fn_file[i], (int)ast.fn_start[i], (int)ast.fn_end[i]);
+    }
+    for (i in 0..limit_globals()) {
+        if (i >= ast.global_len) { break; }
+        sema_ht_insert(s, s.gl_ht, 8191, 1, i, (int)ast.global_file[i], (int)ast.global_start[i], (int)ast.global_end[i]);
+    }
+    for (i in 0..limit_consts()) {
+        if (i >= ast.const_len) { break; }
+        let ct = (int)ast.const_tok[i];
+        sema_ht_insert(s, s.cn_ht, 16383, 2, i, (int)s.tokens.file[ct], (int)s.tokens.start[ct], (int)s.tokens.end[ct]);
+    }
+    s.ht_ready = 1;
 }
 
 void sema_error(struct Sema* s, int tok, char* msg) {
@@ -132,6 +206,17 @@ int sema_find_global(struct Sema* s, int tok) {
     let st = (int)s.tokens.start[tok];
     let en = (int)s.tokens.end[tok];
     let ast = s.ast;
+    if (s.ht_ready != 0) {
+        let slot = sema_hash_span(s.files, f, st, en) & 8191;
+        for (_ in 0..limit_message_bytes()) {
+            let cur = (int)s.gl_ht[slot];
+            if (cur == 0) { return -1; }
+            let ci = cur - 1;
+            if (span_equal(s.files, f, st, en, (int)ast.global_file[ci], (int)ast.global_start[ci], (int)ast.global_end[ci])) { return ci; }
+            slot = (slot + 1) & 8191;
+        }
+        fail_steps("find global ht", limit_message_bytes());
+    }
     let i = 0;
     let steps = 0;
     while (steps < limit_globals()) {
@@ -175,6 +260,18 @@ int sema_find_const(struct Sema* s, int tok) {
     let st = (int)s.tokens.start[tok];
     let en = (int)s.tokens.end[tok];
     let ast = s.ast;
+    if (s.ht_ready != 0) {
+        let slot = sema_hash_span(s.files, f, st, en) & 16383;
+        for (_ in 0..limit_message_bytes()) {
+            let cur = (int)s.cn_ht[slot];
+            if (cur == 0) { return -1; }
+            let ci = cur - 1;
+            let ct = (int)ast.const_tok[ci];
+            if (span_equal(s.files, f, st, en, (int)s.tokens.file[ct], (int)s.tokens.start[ct], (int)s.tokens.end[ct])) { return ci; }
+            slot = (slot + 1) & 16383;
+        }
+        fail_steps("find const ht", limit_message_bytes());
+    }
     let i = 0;
     let steps = 0;
     while (steps < limit_consts()) {
@@ -197,6 +294,17 @@ int sema_find_fn(struct Sema* s, int tok) {
     let st = (int)s.tokens.start[tok];
     let en = (int)s.tokens.end[tok];
     let ast = s.ast;
+    if (s.ht_ready != 0) {
+        let slot = sema_hash_span(s.files, f, st, en) & 16383;
+        for (_ in 0..limit_message_bytes()) {
+            let cur = (int)s.fn_ht[slot];
+            if (cur == 0) { return -1; }
+            let ci = cur - 1;
+            if (span_equal(s.files, f, st, en, (int)ast.fn_file[ci], (int)ast.fn_start[ci], (int)ast.fn_end[ci])) { return ci; }
+            slot = (slot + 1) & 16383;
+        }
+        fail_steps("find fn ht", limit_message_bytes());
+    }
     let i = 0;
     let steps = 0;
     while (steps < limit_functions()) {

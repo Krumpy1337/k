@@ -8,7 +8,7 @@ DIST="$ROOT/dist"
 BUILD="$ROOT/target/selfhost"
 mkdir -p "$DIST" "$BUILD"
 
-mapfile -t SOURCES < <(tr -d '\r' < "$ROOT/compiler/sources.txt" | grep -v '^$')
+mapfile -t SOURCES < <(tr -d '\r' < "$ROOT/src/compiler/sources.txt" | grep -v '^$')
 
 K_HOST="${K_HOST:-$(command -v k || echo "$DIST/k-linux-x86_64")}"
 [ -x "$K_HOST" ] || { echo "error: no executable 'k' found at $K_HOST" >&2; exit 1; }

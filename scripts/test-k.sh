@@ -145,7 +145,7 @@ run_target() {
 
 run_lint() {
     local f=$1 out=$SCRATCH/$(basename "$1" .k).lint rc=0
-    "$K" lint "$f" compiler/core/limits.k >"$out" 2>&1 || rc=$?
+    "$K" lint "$f" src/compiler/core/limits.k >"$out" 2>&1 || rc=$?
     if has_key "$f" expect-error; then
         check_error "$f [lint]" "$out" "$f" "$rc"
     elif [ "$(header_value "$f" expect-lint)" != ok ]; then

@@ -42,15 +42,15 @@ enum IrOp {
 struct Ir {
     struct Ast* ast;
     struct Files* files;
-    u64* inst_op;
-    u64* inst_ty;
+    u8* inst_op;
+    u32* inst_ty;
     u64* inst_a;
     u64* inst_b;
     u64* inst_c;
-    u64* inst_blk;
-    u64* inst_live;
-    u64* inst_io;
-    u64* inst_mem;
+    u32* inst_blk;
+    u8* inst_live;
+    u32* inst_io;
+    u32* inst_mem;
     int inst_len;
 
     u64* blk_first;
@@ -84,15 +84,15 @@ void ir_init(struct Ir* ir, struct Arena* arena, struct Ast* ast, struct Files* 
     ir.ast = ast;
     ir.files = files;
     let ic = limit_ir_insts();
-    ir.inst_op = arena_words(arena, ic);
-    ir.inst_ty = arena_words(arena, ic);
+    ir.inst_op = arena_bytes(arena, ic);
+    ir.inst_ty = arena_u32s(arena, ic);
     ir.inst_a = arena_words(arena, ic);
     ir.inst_b = arena_words(arena, ic);
     ir.inst_c = arena_words(arena, ic);
-    ir.inst_blk = arena_words(arena, ic);
-    ir.inst_live = arena_words(arena, ic);
-    ir.inst_io = arena_words(arena, ic);
-    ir.inst_mem = arena_words(arena, ic);
+    ir.inst_blk = arena_u32s(arena, ic);
+    ir.inst_live = arena_bytes(arena, ic);
+    ir.inst_io = arena_u32s(arena, ic);
+    ir.inst_mem = arena_u32s(arena, ic);
     ir.inst_len = 0;
 
     let bc = limit_ir_blocks();
@@ -143,15 +143,15 @@ int ir_emit(struct Ir* ir, int op, int ty, int a, int b, int c) {
         fail_capacity("ir insts", limit_ir_insts());
     }
     let id = ir.inst_len;
-    ir.inst_op[id] = (u64)op;
-    ir.inst_ty[id] = (u64)ty;
+    ir.inst_op[id] = (u8)op;
+    ir.inst_ty[id] = (u32)ty;
     ir.inst_a[id] = (u64)a;
     ir.inst_b[id] = (u64)b;
     ir.inst_c[id] = (u64)c;
-    ir.inst_blk[id] = (u64)ir.cur_blk;
-    ir.inst_live[id] = (u64)1;
-    ir.inst_io[id] = (u64)0;
-    ir.inst_mem[id] = (u64)0;
+    ir.inst_blk[id] = (u32)ir.cur_blk;
+    ir.inst_live[id] = (u8)1;
+    ir.inst_io[id] = (u32)0;
+    ir.inst_mem[id] = (u32)0;
     ir.inst_len = id + 1;
     if ((int)ir.blk_first[ir.cur_blk] < 0) {
         ir.blk_first[ir.cur_blk] = (u64)id;
@@ -163,10 +163,10 @@ int ir_emit(struct Ir* ir, int op, int ty, int a, int b, int c) {
 int ir_emit_io(struct Ir* ir, int op, int ty, int a, int b, int c, bool touches_mem) {
     let id = ir_emit(ir, op, ty, a, b, c);
     ir.cur_io += 1;
-    ir.inst_io[id] = (u64)ir.cur_io;
+    ir.inst_io[id] = (u32)ir.cur_io;
     if (touches_mem) {
         ir.cur_mem += 1;
-        ir.inst_mem[id] = (u64)ir.cur_mem;
+        ir.inst_mem[id] = (u32)ir.cur_mem;
     }
     return id;
 }

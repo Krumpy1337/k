@@ -675,6 +675,7 @@ void sema_resolve_consts(struct Sema* s) {
 }
 
 void sema_check_all(struct Sema* s) {
+    sema_build_sym_tables(s);
     sema_layout_structs(s);
     if (s.had_error != 0) {
         return;

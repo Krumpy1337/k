@@ -26,8 +26,8 @@ int driver_lex_all(struct Tokens* tokens, struct Files* files, struct Out* err) 
             return 0;
         }
         let start = tokens.len;
-        let count = lex_file(tokens, files, i);
-        if (driver_check_lex_errors(tokens, err, start, start + count) != 0) {
+        let end = lex_file(tokens, files, i);
+        if (driver_check_lex_errors(tokens, err, start, end) != 0) {
             return 1;
         }
         if (tokens.len > start) {
@@ -60,7 +60,7 @@ int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* toke
     struct Ir ir;
     ir_init(&ir, arena, ast, files);
     ir_lower_all(&ir);
-    ir_opt_all(&ir);
+    if (trace == 0) { ir_opt_all(&ir); }
     if (target >= 4) {
         return driver_emit_arm64(arena, &ir, tokens, out, err, target);
     }
@@ -152,6 +152,22 @@ int driver_copy_dir(struct Files* files, int fid, u8* out) {
     return 0;
 }
 
+bool driver_try_src_import(struct Files* files, u8* src, int start, int len, u8* scratch) {
+    if (len + 4 >= 250) { return false; }
+    scratch[0] = (u8)115; scratch[1] = (u8)114;
+    scratch[2] = (u8)99; scratch[3] = (u8)47;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_message_bytes()) {
+        steps += 1;
+        if (i >= len) { return file_load_path(files, scratch, 4 + len) >= 0; }
+        scratch[4 + i] = src[start + i];
+        i += 1;
+    }
+    fail_steps("driver src import", limit_message_bytes());
+    return false;
+}
+
 void driver_load_import(struct Files* files, int fid, u8* src, int start, int len, u8* scratch) {
     let dlen = driver_copy_dir(files, fid, scratch);
     let i = 0;
@@ -161,6 +177,7 @@ void driver_load_import(struct Files* files, int fid, u8* src, int start, int le
         if (i >= len) {
             if (dlen > 0 && file_load_path(files, scratch, dlen + len) >= 0) { return; }
             if (file_load_path(files, (u8*)((int)src + start), len) >= 0) { return; }
+            if (driver_try_src_import(files, src, start, len, scratch)) { return; }
             fail_read((u8*)((int)src + start), len);
             return;
         }
