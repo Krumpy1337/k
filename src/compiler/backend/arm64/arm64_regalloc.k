@@ -22,6 +22,21 @@ void a64_record_local_pos(struct Arm64* a, int lid, int rel) {
     if ((u32)rel > a.local_last[lid]) { a.local_last[lid] = (u32)rel; }
 }
 
+void a64_use_val(struct Arm64* a, int start, int rel, int v) {
+    if (v >= start) {
+        a.val_use[v] = (u32)((int)a.val_use[v] + 1);
+        if ((int)a.ir.inst_op[v] == IR_LOAD_LOCAL) {
+            a64_record_local_pos(a, (int)a.ir.inst_a[v], rel);
+        }
+    }
+}
+
+bool a64_store_clobbers_local(struct Arm64* a, int store_lid, int lid) {
+    if (store_lid == lid) { return true; }
+    let lr = (int)a.local_reg[lid];
+    return lr >= 19 && (int)a.local_reg[store_lid] == lr;
+}
+
 void a64_count_uses_one(struct Arm64* a, int start, int id) {
     let ir = a.ir;
     let op = (int)ir.inst_op[id];
@@ -30,19 +45,19 @@ void a64_count_uses_one(struct Arm64* a, int start, int id) {
     let rel = id - start;
     let w = (u64)a.blk_weight[(int)ir.inst_blk[id]];
     if (op == IR_COPY || op == IR_NEG || op == IR_NOT || op == IR_LNOT || op == IR_CAST || op == IR_LOAD_MEM || op == IR_LOAD_VOL || op == IR_RET || op == IR_BR || op == IR_CALL_IND) {
-        if (ia >= start) { a.val_use[ia] = (u32)((int)a.val_use[ia] + 1); }
+        a64_use_val(a, start, rel, ia);
     }
     if (ir_op_is_bin(op) || op == IR_CMP || op == IR_STORE_MEM || op == IR_STORE_VOL) {
-        if (ia >= start) { a.val_use[ia] = (u32)((int)a.val_use[ia] + 1); }
-        if (ib >= start) { a.val_use[ib] = (u32)((int)a.val_use[ib] + 1); }
+        a64_use_val(a, start, rel, ia);
+        a64_use_val(a, start, rel, ib);
     }
     if (op == IR_STORE_LOCAL) {
         a.local_uses[ia] = a.local_uses[ia] + w;
         a64_record_local_pos(a, ia, rel);
-        if (ib >= start) { a.val_use[ib] = (u32)((int)a.val_use[ib] + 1); }
+        a64_use_val(a, start, rel, ib);
     }
-    if ((op == IR_ARG || op == IR_BLK_ARG) && ib >= start) {
-        a.val_use[ib] = (u32)((int)a.val_use[ib] + 1);
+    if (op == IR_ARG || op == IR_BLK_ARG) {
+        a64_use_val(a, start, rel, ib);
     }
     if (op == IR_LOAD_LOCAL) { a.local_uses[ia] = a.local_uses[ia] + w; a64_record_local_pos(a, ia, rel); }
     if (op == IR_ADDR_LOCAL) { a.local_addr[ia] = (u8)1; }
@@ -254,7 +269,7 @@ bool a64_can_skip_load(struct Arm64* a, int start, int count, int id) {
         if ((int)ir.inst_blk[j] != blk) { return seen == need; }
         if (a64_inst_uses_val(ir, j, id)) { seen += 1; }
         if (seen == need) { return true; }
-        if ((int)ir.inst_op[j] == IR_STORE_LOCAL && (int)ir.inst_a[j] == lid) { return false; }
+        if ((int)ir.inst_op[j] == IR_STORE_LOCAL && a64_store_clobbers_local(a, (int)ir.inst_a[j], lid)) { return false; }
         j += 1;
     }
     fail_steps("a64 skip load", limit_ir_insts());
@@ -360,7 +375,7 @@ bool a64_op_safe_delay(struct Arm64* a, int op_id, int from_id, int to_id) {
     while (steps < limit_ir_insts()) {
         steps += 1;
         if (j >= to_id) { return true; }
-        if ((int)ir.inst_op[j] == IR_STORE_LOCAL && (int)ir.inst_a[j] == lid) { return false; }
+        if ((int)ir.inst_op[j] == IR_STORE_LOCAL && a64_store_clobbers_local(a, (int)ir.inst_a[j], lid)) { return false; }
         j += 1;
     }
     fail_steps("a64 op delay", limit_ir_insts());

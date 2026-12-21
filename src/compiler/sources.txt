@@ -21,6 +21,7 @@ src/compiler/backend/asm/codegen_stmt.k
 src/compiler/backend/x64/x64_buf.k
 src/compiler/backend/x64/x64_enc.k
 src/compiler/backend/x64/x64_ir_regalloc.k
+src/compiler/backend/x64/x64_ir_loops.k
 src/compiler/backend/x64/x64_ir_emit.k
 src/compiler/backend/x64/x64_kernel.k
 src/compiler/backend/x64/x64_rt_linux.k

@@ -173,8 +173,11 @@ void x_mov32_rr(struct X64* x, int dst, int src) {
 void x_imul_ri32(struct X64* x, int reg, int imm) {
     if (imm == 1) { return; }
     if (imm == 2) { x_alu_rr(x, 1, reg, reg); return; }
+    if (imm == 3 && reg != 4) { x_lea_sib_disp(x, reg, reg, reg, 2, 0); return; }
     if (imm == 4) { x_shift_ri8(x, 4, reg, 2); return; }
+    if (imm == 5 && reg != 4) { x_lea_sib_disp(x, reg, reg, reg, 4, 0); return; }
     if (imm == 8) { x_shift_ri8(x, 4, reg, 3); return; }
+    if (imm == 9 && reg != 4) { x_lea_sib_disp(x, reg, reg, reg, 8, 0); return; }
     if (imm == 16) { x_shift_ri8(x, 4, reg, 4); return; }
     if (x_fits_i8(imm)) {
         x_rex(x, 1, reg, reg);
@@ -382,6 +385,19 @@ void x_mov_mem_store_imm(struct X64* x, int sz, int base, int imm) {
     x_emit_store_imm_bytes(x, sz, imm);
 }
 
+void x_mov_mem_store_r(struct X64* x, int sz, int base, int src) {
+    if (sz == 2) { x_u8(x, 102); }
+    if (sz == 8) { x_rex(x, 1, src, base); }
+    else if (src >= 8 || base >= 8 || (sz == 1 && src >= 4)) {
+        let r = 64;
+        if (src >= 8) { r += 4; }
+        if (base >= 8) { r += 1; }
+        x_u8(x, r);
+    }
+    if (sz == 1) { x_u8(x, 136); } else { x_u8(x, 137); }
+    x_u8(x, ((src & 7) * 8) + (base & 7));
+}
+
 int x_scale_bits(int esz) {
     if (esz == 1) { return 0; }
     if (esz == 2) { return 1; }
@@ -444,6 +460,91 @@ void x_mov_sib_store_imm(struct X64* x, int esz, int base, int idx, int imm) {
     if (esz == 1) { x_u8(x, 198); } else { x_u8(x, 199); }
     x_sib_modrm(x, 0, base, idx, esz);
     x_emit_store_imm_bytes(x, esz, imm);
+}
+
+void x_mov_sib_store_r(struct X64* x, int esz, int base, int idx, int src) {
+    assert(idx != 4);
+    if (esz == 2) { x_u8(x, 102); }
+    let rex = 0;
+    if (esz == 8) { rex += 8; }
+    if (src >= 8) { rex += 4; }
+    if (idx >= 8) { rex += 2; }
+    if (base >= 8) { rex += 1; }
+    if (rex != 0 || (esz == 1 && src >= 4)) { x_u8(x, 64 + rex); }
+    if (esz == 1) { x_u8(x, 136); } else { x_u8(x, 137); }
+    x_sib_modrm(x, src, base, idx, esz);
+}
+
+void x_mov_byte_sib_imm(struct X64* x, int base, int idx, int scale_esz, int imm8) {
+    x_sib_rex(x, 0, 0, base, idx);
+    x_u8(x, 198);
+    x_sib_modrm(x, 0, base, idx, scale_esz);
+    x_u8(x, imm8 & 255);
+}
+
+void x_lea_sib_disp(struct X64* x, int dst, int base, int idx, int esz, int disp) {
+    assert(idx != 4);
+    x_sib_rex(x, 1, dst, base, idx);
+    x_u8(x, 141);
+    let sib = x_scale_bits(esz) * 64 + (idx & 7) * 8 + (base & 7);
+    if (disp == 0 && (base & 7) != 5) {
+        x_u8(x, 4 + (dst & 7) * 8);
+        x_u8(x, sib);
+        return;
+    }
+    if (x_fits_i8(disp)) {
+        x_u8(x, 68 + (dst & 7) * 8);
+        x_u8(x, sib);
+        x_u8(x, disp & 255);
+        return;
+    }
+    x_u8(x, 132 + (dst & 7) * 8);
+    x_u8(x, sib);
+    x_u32(x, disp);
+}
+
+void x_test_ri(struct X64* x, int reg, int mask) {
+    if (mask <= 127) {
+        if (reg >= 8) { x_u8(x, 65); } else if (reg >= 4) { x_u8(x, 64); }
+        x_u8(x, 246);
+        x_u8(x, 192 + (reg & 7));
+        x_u8(x, mask);
+        return;
+    }
+    x_rex(x, 1, 0, reg);
+    x_u8(x, 247);
+    x_u8(x, 192 + (reg & 7));
+    x_u32(x, mask);
+}
+
+void x_rep_stosb(struct X64* x) {
+    x_u8(x, 243);
+    x_u8(x, 170);
+}
+
+void x_movdqu_load_sib(struct X64* x, int xmm, int base, int idx, int esz) {
+    x_u8(x, 243);
+    x_sib_rex(x, 0, xmm, base, idx);
+    x_u8(x, 15);
+    x_u8(x, 111);
+    x_sib_modrm(x, xmm, base, idx, esz);
+}
+
+void x_sse2_xx(struct X64* x, int op_byte, int dst, int src) {
+    x_u8(x, 102);
+    x_rex_opt(x, dst, src);
+    x_u8(x, 15);
+    x_u8(x, op_byte);
+    x_u8(x, 192 + ((dst & 7) * 8) + (src & 7));
+}
+
+void x_psrldq_xi8(struct X64* x, int xmm, int bytes) {
+    x_u8(x, 102);
+    x_rex_opt(x, 0, xmm);
+    x_u8(x, 15);
+    x_u8(x, 115);
+    x_u8(x, 216 + (xmm & 7));
+    x_u8(x, bytes & 255);
 }
 
 void x_cmovcc_rr(struct X64* x, int jcc_byte, int dst, int src) {
