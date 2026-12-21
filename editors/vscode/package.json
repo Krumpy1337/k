@@ -3,14 +3,30 @@
   "displayName": "K Language Support",
   "description": "Syntax highlighting and editor support for the K programming language.",
   "version": "0.3.0",
-  "publisher": "commandercortex",
+  "publisher": "Krumpy1337",
   "license": "MIT",
+  "icon": "icon.png",
+  "homepage": "https://github.com/Krumpy1337/k",
+  "bugs": {
+    "url": "https://github.com/Krumpy1337/k/issues"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/Krumpy1337/k.git"
   },
+  "keywords": [
+    "k",
+    "klang",
+    "krumpyos",
+    "kos",
+    "systems",
+    "syntax-highlighting"
+  ],
   "files": [
+    "assembly-language-configuration.json",
+    "icon.png",
     "language-configuration.json",
+    "LICENSE",
     "package.json",
     "README.md",
     "syntaxes"
