@@ -5,7 +5,7 @@ struct Ast {
     u64* struct_field_start;
     u64* struct_field_len;
     u64* struct_size;
-    u64* struct_align;
+    u64* struct_align; // 0 until sema lays the struct out
     u64* struct_defined;
     u64* struct_packed;
     u64* struct_min_align;

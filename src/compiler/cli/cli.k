@@ -225,6 +225,8 @@ int parse_target_arg(struct Files* files, int index) {
     if (arg_is(files, index, "x86_64-kos")) { return 8; }
     if (arg_is(files, index, "kos-x86_64")) { return 8; }
     if (arg_is(files, index, "x86_64-krumpyos-user")) { return 8; }
+    if (arg_is(files, index, "aarch64-kos")) { return 9; }
+    if (arg_is(files, index, "kos-aarch64")) { return 9; }
     return -1;
 }
 

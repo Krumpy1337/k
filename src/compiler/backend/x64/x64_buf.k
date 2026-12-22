@@ -29,6 +29,10 @@ struct X64 {
     int cur_fn_count;
     int fn_has_intrin;
     int fn_has_call;
+    int frameless;
+    int fn_has_xmm_local;
+    int slot_in_rax;
+    int slot_in_rax_end;
 
     u8* code;
     int code_len;
@@ -228,6 +232,7 @@ int x_fresh_label(struct X64* x) {
 void x_mark_label(struct X64* x, int id) {
     x.label_pos[id] = (u64)x.code_len;
     x.last_push_rax = -1;
+    x.slot_in_rax_end = -1;
 }
 
 void x_add_fix(struct X64* x, int off, int kind, int target) {

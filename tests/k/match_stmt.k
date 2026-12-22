@@ -1,4 +1,4 @@
-// targets: x86_64-unknown-linux-gnu x86_64-windows
+// targets: linux,windows
 // expect-exit: 30
 
 pure int score_kind(int k) {

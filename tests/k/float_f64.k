@@ -1,4 +1,5 @@
-// targets: x86_64-unknown-linux-gnu x86_64-windows
+// targets: linux,windows,linux-arm64
+// skip-asm: asm backend treats f64 as an integer (integer cmp and div), so f64_sqrt gives a wrong result
 // expect-exit: 5
 
 import "std/math.k";

@@ -16,7 +16,7 @@ SRCS=()
 while IFS= read -r line; do
     line="${line%$'\r'}"
     [ -n "$line" ] && SRCS+=("$line")
-done < compiler/sources.txt
+done < src/compiler/sources.txt
 "$K_BIN" lint "${SRCS[@]}" | tail -n 5
 echo "PASS: all ${#SRCS[@]} compiler modules passed k lint"
 

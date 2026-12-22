@@ -398,6 +398,62 @@ void x_mov_mem_store_r(struct X64* x, int sz, int base, int src) {
     x_u8(x, ((src & 7) * 8) + (base & 7));
 }
 
+void x_mem_modrm(struct X64* x, int reg, int base, int disp) {
+    let r = (reg & 7) * 8;
+    if (base < 0) {
+        x_u8(x, 5 + r);
+        x_add_fix(x, x.code_len, 6, disp);
+        x_u32(x, 0);
+        return;
+    }
+    let mode = 128;
+    if (x_fits_i8(disp)) { mode = 64; }
+    if (disp == 0 && (base & 7) != 5) { mode = 0; }
+    x_u8(x, mode + r + (base & 7));
+    if ((base & 7) == 4) { x_u8(x, 36); }
+    if (mode == 64) { x_u8(x, disp & 255); }
+    if (mode == 128) { x_u32(x, disp); }
+}
+
+void x_mem_rex(struct X64* x, int sz, int reg, int base) {
+    let v = 64;
+    if (sz == 8) { v += 8; }
+    if (reg >= 8) { v += 4; }
+    if (base >= 8) { v += 1; }
+    if (v != 64 || (sz == 1 && reg >= 4)) { x_u8(x, v); }
+}
+
+void x_mem_load(struct X64* x, int sz, bool is_signed, int dst, int base, int disp) {
+    if (sz == 1 || sz == 2) {
+        x_mem_rex(x, 4, dst, base);
+        x_u8(x, 15);
+        if (sz == 1) { x_u8(x, 182); } else { x_u8(x, 183); }
+    } else if (sz == 4 && is_signed) {
+        x_mem_rex(x, 8, dst, base);
+        x_u8(x, 99);
+    } else {
+        x_mem_rex(x, sz, dst, base);
+        x_u8(x, 139);
+    }
+    x_mem_modrm(x, dst, base, disp);
+}
+
+void x_mem_store(struct X64* x, int sz, int src, int base, int disp) {
+    if (sz == 2) { x_u8(x, 102); }
+    x_mem_rex(x, sz, src, base);
+    if (sz == 1) { x_u8(x, 136); } else { x_u8(x, 137); }
+    x_mem_modrm(x, src, base, disp);
+}
+
+void x_mem_store_imm(struct X64* x, int sz, int imm, int base, int disp) {
+    assert(base >= 0);
+    if (sz == 2) { x_u8(x, 102); }
+    x_mem_rex(x, sz, 0, base);
+    if (sz == 1) { x_u8(x, 198); } else { x_u8(x, 199); }
+    x_mem_modrm(x, 0, base, disp);
+    x_emit_store_imm_bytes(x, sz, imm);
+}
+
 int x_scale_bits(int esz) {
     if (esz == 1) { return 0; }
     if (esz == 2) { return 1; }
@@ -522,12 +578,23 @@ void x_rep_stosb(struct X64* x) {
     x_u8(x, 170);
 }
 
-void x_movdqu_load_sib(struct X64* x, int xmm, int base, int idx, int esz) {
+void x_movdqu_sib(struct X64* x, int op_byte, int xmm, int base, int idx, int esz, int disp) {
+    assert(idx != 4 && x_fits_i8(disp));
     x_u8(x, 243);
     x_sib_rex(x, 0, xmm, base, idx);
     x_u8(x, 15);
-    x_u8(x, 111);
-    x_sib_modrm(x, xmm, base, idx, esz);
+    x_u8(x, op_byte);
+    x_u8(x, 68 + (xmm & 7) * 8);
+    x_u8(x, x_scale_bits(esz) * 64 + (idx & 7) * 8 + (base & 7));
+    x_u8(x, disp & 255);
+}
+
+void x_movdqu_load_sib(struct X64* x, int xmm, int base, int idx, int esz, int disp) {
+    x_movdqu_sib(x, 111, xmm, base, idx, esz, disp);
+}
+
+void x_movdqu_store_sib(struct X64* x, int xmm, int base, int idx, int esz, int disp) {
+    x_movdqu_sib(x, 127, xmm, base, idx, esz, disp);
 }
 
 void x_sse2_xx(struct X64* x, int op_byte, int dst, int src) {
@@ -622,7 +689,18 @@ void x_setcc_al(struct X64* x, int cc_byte) {
     x_u8(x, 192);
 }
 
+bool x_try_short_back(struct X64* x, int op_byte, int lbl) {
+    let pos = x.label_pos[lbl];
+    if (pos == (u64)0 - (u64)1) { return false; }
+    let disp = (int)pos - (x.code_len + 2);
+    if (disp < -128 || disp > 0) { return false; }
+    x_u8(x, op_byte);
+    x_u8(x, disp & 255);
+    return true;
+}
+
 void x_jmp_label(struct X64* x, int lbl) {
+    if (x_try_short_back(x, 235, lbl)) { return; }
     x_u8(x, 233);
     x_add_fix(x, x.code_len, 1, lbl);
     x_u32(x, 0);
@@ -677,6 +755,7 @@ void x_syscall(struct X64* x) {
 }
 
 void x_jcc_label(struct X64* x, int cc_byte, int lbl) {
+    if (x_try_short_back(x, cc_byte - 16, lbl)) { return; }
     x_u8(x, 15);
     x_u8(x, cc_byte);
     x_add_fix(x, x.code_len, 1, lbl);
@@ -696,47 +775,88 @@ void x_epilogue(struct X64* x) {
     x_u8(x, 195);
 }
 
-void x_prologue_saved(struct X64* x, int frame, int mask, int out_bytes, int elide_frame) {
-    if (elide_frame != 0) {
+void x_norm_rr(struct X64* x, int dst, int src, int sz, bool is_signed) {
+    if (sz != 1 && sz != 2 && sz != 4) { x_mov_rr(x, dst, src); return; }
+    if (sz == 4 && is_signed) {
+        x_rex(x, 1, dst, src);
+        x_u8(x, 99);
+    } else if (sz == 4) {
+        x_rex(x, 0, src, dst);
+        x_u8(x, 137);
+        x_u8(x, 192 + ((src & 7) * 8) + (dst & 7));
+        return;
+    } else {
+        x_rex(x, 0, dst, src);
+        x_u8(x, 15);
+        if (sz == 2) { x_u8(x, 183); } else { x_u8(x, 182); }
+    }
+    x_u8(x, 192 + ((dst & 7) * 8) + (src & 7));
+}
+
+int x_callee_reg_at(int slot) {
+    if (slot == 0) { return 3; }
+    if (slot == 1) { return 12; }
+    if (slot == 2) { return 13; }
+    if (slot == 3) { return 14; }
+    if (slot == 4) { return 15; }
+    if (slot == 5) { return 6; }
+    return 7;
+}
+
+int x_push_saved(struct X64* x, int mask) {
+    let n = 0;
+    for (slot in 0..7) {
+        if ((mask & (1 << slot)) != 0) { x_push_r(x, x_callee_reg_at(slot)); n = n + 1; }
+    }
+    return n;
+}
+
+int x_count_saved(int mask) {
+    let n = 0;
+    for (slot in 0..7) {
+        if ((mask & (1 << slot)) != 0) { n = n + 1; }
+    }
+    return n;
+}
+
+void x_pop_saved(struct X64* x, int mask) {
+    for (k in 0..7) {
+        if ((mask & (1 << (6 - k))) != 0) { x_pop_r(x, x_callee_reg_at(6 - k)); }
+    }
+}
+
+int x_frameless_pad(struct X64* x, int mask, int out_bytes) {
+    if (x.fn_has_call == 0) { return 0; }
+    if ((x_count_saved(mask) & 1) == 0) { return out_bytes + 8; }
+    return out_bytes;
+}
+
+void x_prologue_saved(struct X64* x, int frame, int mask, int out_bytes) {
+    if (x.frameless != 0) {
+        let _n = x_push_saved(x, mask);
+        let pad = x_frameless_pad(x, mask, out_bytes);
+        if (pad > 0) { x_sub_ri32(x, 4, pad); }
+        x.last_push_rax = -1;
         return;
     }
     x_prologue(x, frame);
-    let n = 0;
-    if ((mask & 1) != 0) { x_push_r(x, 3); n = n + 1; }
-    if ((mask & 2) != 0) { x_push_r(x, 12); n = n + 1; }
-    if ((mask & 4) != 0) { x_push_r(x, 13); n = n + 1; }
-    if ((mask & 8) != 0) { x_push_r(x, 14); n = n + 1; }
-    if ((mask & 16) != 0) { x_push_r(x, 15); n = n + 1; }
-    if ((mask & 32) != 0) { x_push_r(x, 6); n = n + 1; }
-    if ((mask & 64) != 0) { x_push_r(x, 7); n = n + 1; }
     let extra = out_bytes;
-    if ((n & 1) != 0) { extra = extra + 8; }
+    if ((x_push_saved(x, mask) & 1) != 0) { extra = extra + 8; }
     if (extra > 0) { x_sub_ri32(x, 4, extra); }
     x.last_push_rax = -1;
 }
 
-void x_epilogue_saved(struct X64* x, int frame, int mask, int elide_frame) {
-    if (elide_frame != 0) {
+void x_epilogue_saved(struct X64* x, int frame, int mask, int out_bytes) {
+    if (x.frameless != 0) {
+        let pad = x_frameless_pad(x, mask, out_bytes);
+        if (pad > 0) { x_add_ri32(x, 4, pad); }
+        x_pop_saved(x, mask);
         x_u8(x, 195);
         return;
     }
     if (mask != 0) {
-        let n = 0;
-        if ((mask & 1) != 0) { n = n + 1; }
-        if ((mask & 2) != 0) { n = n + 1; }
-        if ((mask & 4) != 0) { n = n + 1; }
-        if ((mask & 8) != 0) { n = n + 1; }
-        if ((mask & 16) != 0) { n = n + 1; }
-        if ((mask & 32) != 0) { n = n + 1; }
-        if ((mask & 64) != 0) { n = n + 1; }
-        x_lea_rbp(x, 4, 0 - (frame + n * 8));
-        if ((mask & 64) != 0) { x_pop_r(x, 7); }
-        if ((mask & 32) != 0) { x_pop_r(x, 6); }
-        if ((mask & 16) != 0) { x_pop_r(x, 15); }
-        if ((mask & 8) != 0) { x_pop_r(x, 14); }
-        if ((mask & 4) != 0) { x_pop_r(x, 13); }
-        if ((mask & 2) != 0) { x_pop_r(x, 12); }
-        if ((mask & 1) != 0) { x_pop_r(x, 3); }
+        x_lea_rbp(x, 4, 0 - (frame + x_count_saved(mask) * 8));
+        x_pop_saved(x, mask);
     }
     x_epilogue(x);
 }

@@ -2,7 +2,7 @@
 
 K is a standalone, self-hosted systems programming language built alongside [KrumpyOS](https://github.com/Krumpy1337/KrumpyOS).
 
-The K compiler is written in **39 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, routes every target through a **single fixed-arena functional SSA IR middle-end (`%mem` + `%io` tokens + block arguments)**, and emits **native x86-64 (Linux ELF64, Windows PE32+, UEFI `BOOTX64.EFI`, freestanding KrumpyOS ELF64) and AArch64 (self-signed Apple Silicon Mach-O64, Linux ARM64 ELF64, UEFI `BOOTAA64.EFI`, freestanding KrumpyOS ELF64) binaries directly** with **zero external assembler, linker, or libc dependencies**.
+The K compiler is written in **42 modular K source files** following NASA's [Power of 10 Rules for Developing Safety-Critical Code](https://en.wikipedia.org/wiki/The_Power_of_10:_Rules_for_Developing_Safety-Critical_Code), achieves a **byte-for-byte reproducible Stage 2 == Stage 3 self-hosting fixpoint**, routes every target through a **single fixed-arena functional SSA IR middle-end (`%mem` + `%io` tokens + block arguments)**, and emits **native x86-64 (Linux ELF64, Windows PE32+, UEFI `BOOTX64.EFI`, freestanding & Ring-3 KrumpyOS ELF64) and AArch64 (self-signed Apple Silicon Mach-O64, Linux ARM64 ELF64, UEFI `BOOTAA64.EFI`, freestanding & EL0 KrumpyOS ELF64) binaries directly** with **zero external assembler, linker, or libc dependencies**.
 
 ## Quick start
 
@@ -58,6 +58,7 @@ k debug [tokens|ast|ir|asm|trace] <sources...> [-o <out>] [target]
 - `aarch64-unknown-linux-gnu` (`aarch64-linux`): ARM64 Linux static ELF64 executable lowered through `compiler/ir/` SSA IR (`dist/k-linux-arm64`)
 - `aarch64-uefi` (`arm64-uefi`): UEFI PE32+ `BOOTAA64.EFI` (`0xAA64`) application target
 - `aarch64-krumpyos` (`krumpyos-arm64`): freestanding AArch64 kernel ELF64 target with `mmio_read8..64`, `mmio_write8..64`, `wfi`, `ic_iallu`, `read_cntfrq`, `psci_call`, and PL011 UART (`0x09000000`) serial `print()`/`assert()`
+- `aarch64-kos` (`kos-arm64`, `aarch64-krumpyos-user`): compact EL0 user-space ELF64 target (`0x40000000`) for KrumpyOS with `svc #0` syscall stubs and `lib/sys/krumpyos.k`
 
 ## Language & optimizer features
 
@@ -68,7 +69,7 @@ k debug [tokens|ast|ir|asm|trace] <sources...> [-o <out>] [target]
 
 ## Self-hosting & rebuilding K
 
-With `k` installed (or using `dist/k` / `dist/k.exe`), K rebuilds itself from scratch, verifies the byte-for-byte Stage 2 == Stage 3 fixpoint, and lints all 35 compiler modules with zero external tools:
+With `k` installed (or using `dist/k` / `dist/k.exe`), K rebuilds itself from scratch, verifies the byte-for-byte Stage 2 == Stage 3 fixpoint, and lints all 42 compiler modules with zero external tools:
 
 ```powershell
 # Windows (PowerShell)
@@ -83,21 +84,17 @@ K_HOST=./dist/k ./scripts/build-release.sh
 bash scripts/test-k.sh dist/k
 ```
 
-## Benchmarks (K vs C on Windows x86-64, MSVC 2022)
+## Benchmarks (K vs C on Linux x86-64)
 
-### Hot-loop throughput (4 MiB buffer, 40M byte read/write ops)
-| Target | Time | Comparison |
-| :--- | :---: | :--- |
-| **K (`k build`)** | **27.33 ms** | **1.8x faster than C `/Od`**, 1.55x of C `/O2` |
-| C (`MSVC /Od`) | 48.89 ms | baseline unoptimized C |
-| C (`MSVC /O2`) | 17.55 ms | full optimizing C |
+See [docs/benchmarks.md](docs/benchmarks.md) for full methodology and hardware notes:
 
-### Compile speed & binary size (1,000 functions / ~10,000 lines)
-| Target | Compile time | Binary size |
-| :--- | :---: | :---: |
-| **K (`k build`)** | **24.7 ms** (~400k LoC/s) | **19,456 B** (with DCE) |
-| C (`MSVC /Od`) | ~125 ms | 259,072 B |
-| C (`MSVC /O2`) | ~290 ms | 108,032 B |
+| Program | K (`k build`) | `zig cc` (`clang -O2`) | `gcc -O2` |
+| :--- | :---: | :---: | :---: |
+| **`loop_buf`** (16 KB fill + byte sum) | **75.7 ms** | 249.8 ms (**3.3x slower**) | 426.8 ms |
+| **`fib38`** (recursive) | 473.8 ms | 338.6 ms | 215.4 ms |
+| **`loop`** (counted sum) | **71.9 ms** | 78.8 ms | 81.6 ms |
+
+Self-hosting compiler build time dropped from **556.4 ms** (487,821 B) to **430.3 ms** (398,027 B before the new ARM64 modules; 414,465 B with them).
 
 Standalone Hello World `.exe`: **3,072 B** (K) vs 9,728 B (`MSVC /MD`) / 111,104 B (`MSVC /MT`).
 

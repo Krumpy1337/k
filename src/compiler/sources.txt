@@ -31,6 +31,8 @@ src/compiler/format/fmt_pe.k
 src/compiler/format/fmt_sha256.k
 src/compiler/backend/arm64/arm64_enc.k
 src/compiler/backend/arm64/arm64_regalloc.k
+src/compiler/backend/arm64/arm64_fp.k
+src/compiler/backend/arm64/arm64_loops.k
 src/compiler/backend/arm64/arm64_rt.k
 src/compiler/backend/arm64/arm64_emit.k
 src/compiler/format/fmt_macho.k

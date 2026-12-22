@@ -110,22 +110,21 @@ void fmt_emit_kos_user_elf64(struct X64* x, struct Out* out) {
     let base = 1073741824;
     let text_off = 256;
     let text_sz = x.code_len;
-    let ro_foff = align_up(text_off + text_sz, 16);
+    let ro_off = align_up(text_off + text_sz, 4096);
     let ro_sz = x.rodata_len;
     if (ro_sz == 0) { ro_sz = 1; }
-    let ro_rva = 262144 + (ro_foff & 4095);
-    let data_rva = 524288;
+    let data_off = align_up(ro_off + ro_sz, 4096);
     let data_msz = 4096 + align_up(x.ast.bss_size, 4096);
-    x_patch_all(x, text_off, ro_rva, data_rva, 0);
+    x_patch_all(x, text_off, ro_off, data_off, 0);
 
     elf_emit_ehdr(out, base + text_off + x.entry_off);
     elf_emit_phdr(out, 5, 0, base, text_off + text_sz, text_off + text_sz);
-    elf_emit_phdr(out, 4, ro_foff, base + ro_rva, ro_sz, ro_sz);
-    elf_emit_phdr(out, 6, 0, base + data_rva, 0, data_msz);
+    elf_emit_phdr(out, 4, ro_off, base + ro_off, ro_sz, ro_sz);
+    elf_emit_phdr(out, 6, 0, base + data_off, 0, data_msz);
 
     out_zeros(out, text_off - out.len);
     out_copy_bytes(out, x.code, text_sz);
-    out_zeros(out, ro_foff - out.len);
+    out_zeros(out, ro_off - out.len);
     if (x.rodata_len > 0) {
         out_copy_bytes(out, x.rodata, x.rodata_len);
     } else {

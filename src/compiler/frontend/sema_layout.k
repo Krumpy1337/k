@@ -138,7 +138,7 @@ void sema_error(struct Sema* s, int tok, char* msg) {
     out_text(s.err, "\n");
 }
 
-void sema_layout_one_struct(struct Sema* s, int sid) {
+bool sema_layout_one_struct(struct Sema* s, int sid) {
     let ast = s.ast;
     let fstart = (int)ast.struct_field_start[sid];
     let flen = (int)ast.struct_field_len[sid];
@@ -156,11 +156,12 @@ void sema_layout_one_struct(struct Sema* s, int sid) {
             }
             ast.struct_size[sid] = (u64)align_up(offset, max_align);
             ast.struct_align[sid] = (u64)max_align;
-            return;
+            return true;
         }
         let fid = fstart + i;
         let fty = (int)ast.field_type[fid];
         let fa = ast_type_align(ast, fty);
+        if (fa == 0) { return false; }
         if (packed != 0) {
             fa = 1;
         }
@@ -174,6 +175,7 @@ void sema_layout_one_struct(struct Sema* s, int sid) {
         i = i + 1;
     }
     fail_steps("layout struct", limit_fields());
+    return false;
 }
 
 void sema_layout_globals(struct Sema* s) {
@@ -236,23 +238,42 @@ int sema_find_global(struct Sema* s, int tok) {
     return -1;
 }
 
-void sema_layout_structs(struct Sema* s) {
+bool sema_layout_pass(struct Sema* s) {
     let ast = s.ast;
+    let progress = false;
     let i = 0;
     let steps = 0;
     while (steps < limit_structs()) {
         steps = steps + 1;
         if (i >= ast.struct_len) {
-            return;
+            return progress;
         }
+        if (ast.struct_align[i] == (u64)0 && sema_layout_one_struct(s, i)) { progress = true; }
+        i = i + 1;
+    }
+    fail_steps("layout pass", limit_structs());
+    return false;
+}
+
+void sema_layout_structs(struct Sema* s) {
+    let ast = s.ast;
+    for (i in 0..limit_structs()) {
+        if (i >= ast.struct_len) { break; }
         if ((int)ast.struct_defined[i] == 0) {
             sema_error(s, -1, "undefined struct type");
             return;
         }
-        sema_layout_one_struct(s, i);
-        i = i + 1;
     }
-    fail_steps("layout structs", limit_structs());
+    for (_ in 0..limit_structs()) {
+        if (!sema_layout_pass(s)) { break; }
+    }
+    for (i in 0..limit_structs()) {
+        if (i >= ast.struct_len) { return; }
+        if (ast.struct_align[i] == (u64)0) {
+            sema_error(s, -1, "struct contains itself");
+            return;
+        }
+    }
 }
 
 int sema_find_const(struct Sema* s, int tok) {

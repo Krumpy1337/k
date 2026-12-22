@@ -224,7 +224,9 @@ void fmt_emit_elf64_arm64_at(struct Arm64* a, struct Out* out, int base) {
     out_u16(out, 0); out_u16(out, 0); out_u16(out, 0);
     elf_emit_phdr(out, 5, text_off, base + text_off, text_sz, text_sz);
     elf_emit_phdr(out, 4, ro_off, base + ro_off, ro_sz, ro_sz);
-    elf_emit_phdr(out, 6, bss_off, base + bss_off, 0, bss_msz);
+    let bss_foff = bss_off;
+    if (a.target == 9) { bss_foff = 0; }
+    elf_emit_phdr(out, 6, bss_foff, base + bss_off, 0, bss_msz);
     out_zeros(out, text_off - out.len);
     out_copy_bytes(out, a.code, text_sz);
     out_zeros(out, ro_off - out.len);

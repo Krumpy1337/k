@@ -40,12 +40,29 @@ int ir_bin_op_from_tok(int tok_op) {
     return IR_CMP;
 }
 
+void ir_wk_reverse_ids(struct Ir* ir, int from_i) {
+    let lo = from_i;
+    let hi = ir.wk_len - 1;
+    let steps = 0;
+    while (steps < limit_args()) {
+        steps += 1;
+        if (lo >= hi) { return; }
+        let t = ir.wk_id[lo];
+        ir.wk_id[lo] = ir.wk_id[hi];
+        ir.wk_id[hi] = t;
+        lo += 1;
+        hi -= 1;
+    }
+    fail_steps("ir reverse args", limit_args());
+}
+
 void ir_lower_push_args(struct Ir* ir, int first_arg) {
+    let base = ir.wk_len;
     let cur = first_arg;
     let steps = 0;
     while (steps < limit_args()) {
         steps += 1;
-        if (cur < 0) { return; }
+        if (cur < 0) { ir_wk_reverse_ids(ir, base); return; }
         ir_wk_push(ir, 1, (int)ir.ast.arg_expr[cur], 0);
         cur = (int)ir.ast.arg_next[cur];
     }
@@ -199,6 +216,7 @@ int ir_finish_call(struct Ir* ir, int id, int ty) {
     if (callee < 0) {
         return ir_finish_builtin(ir, id, ty, callee, argc);
     }
+    if (sema_fn_is_rt_target(ast, ir.files, callee)) { return ir_emit(ir, IR_CONST, ty, ir.target, 0, 0); }
     ir_emit_call_args(ir, (int)ast.expr_a[id], 0);
     if ((int)ast.fn_is_pure[callee] != 0) {
         return ir_emit(ir, IR_CALL, ty, callee, argc, 0);
@@ -316,8 +334,9 @@ int ir_lower_expr(struct Ir* ir, int root) {
 int ir_narrow_local(struct Ir* ir, int lid, int v, int src_ty) {
     let lty = (int)ir.ast.local_type[lid];
     if (ty_is_struct_base(lty) || ast_type_size(ir.ast, lty) >= 8) { return v; }
-    if (ty_base(lty) == 9 && ty_base(src_ty) == 9) { return v; }
-    return ir_emit(ir, IR_CAST, lty, v, ty_int(), 0);
+    let from_call = (int)ir.inst_op[v] == IR_CALL || (int)ir.inst_op[v] == IR_CALL_IND;
+    if (ty_base(lty) == 9 && ty_base(src_ty) == 9 && !from_call) { return v; }
+    return ir_emit(ir, IR_CAST, ir_storage_ty(lty), v, ty_int(), 0);
 }
 
 int ir_lower_switch_cases(struct Ir* ir, int sv, int sty, int body, int b_end) {

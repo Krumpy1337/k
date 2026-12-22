@@ -171,7 +171,7 @@ void dbg_dump_fn_map(struct Out* out, struct X64* x) {
 int dbg_dump_asm(struct Out* out, struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* err, int target) {
     out_text(out, "=== K DEBUG LEVEL 3: ASSEMBLY & MACHINE CODE MAP ===\n");
     struct Ir ir;
-    ir_init(&ir, arena, ast, files);
+    ir_init(&ir, arena, ast, files, target);
     ir_lower_all(&ir);
     ir_opt_all(&ir);
     struct X64 x;

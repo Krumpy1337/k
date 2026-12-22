@@ -40,8 +40,8 @@ They are rejected at code generation on hosted targets such as
 `x86_64-unknown-linux-gnu`, where userspace lacks the privilege level to
 execute privileged machine instructions.
 
-These intrinsics are also excluded from the planned KrumpyOS user-space
-target. User programs interact with files, processes, terminals, IPC, and
+These intrinsics are not available to KrumpyOS user programs, which use the
+`x86_64-kos` and `aarch64-kos` targets. User programs interact with files, processes, terminals, IPC, and
 networking through the K standard library and versioned KrumpyOS system-call
 ABI. The compiler, shell, editor, `man`-style viewer, and `kpkg` are all
 ordinary user programs under that contract.
@@ -286,6 +286,34 @@ extern int add(int a, int b);
 ```
 
 The compiler checks call arity and argument/return types against the declared signature, and emits standard ABI calls to the external symbol.
+
+### The target number
+
+`k_rt_target` returns the number of the target that the program is built for. Declare it like any other external function:
+
+```k
+extern int k_rt_target();
+
+bool is_kos() {
+    let t = k_rt_target();
+    return t == 8 || t == 9;
+}
+```
+
+The compiler replaces each call with a constant, so the call has no run-time cost and the optimizer can remove the branch that does not apply. It works in `k build` on every target. `k compile` does not support it, and emits a call to a symbol that does not exist.
+
+| Number | Target |
+| ---: | --- |
+| 0 | `x86_64-unknown-linux-gnu` |
+| 1 | `x86_64-krumpyos` |
+| 2 | `x86_64-windows` |
+| 3 | `x86_64-uefi` |
+| 4 | `aarch64-apple-darwin` |
+| 5 | `aarch64-unknown-linux-gnu` |
+| 6 | `aarch64-uefi` |
+| 7 | `aarch64-krumpyos` |
+| 8 | `x86_64-kos` |
+| 9 | `aarch64-kos` |
 
 ## Primitive type status
 

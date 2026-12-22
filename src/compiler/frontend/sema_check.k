@@ -186,6 +186,18 @@ void sema_check_call_const_args(struct Sema* s, int fid, int first_arg, int tok)
     fail_steps("sema const args", limit_args());
 }
 
+bool sema_fn_is_rt_target(struct Ast* ast, struct Files* files, int fid) {
+    if ((int)ast.fn_is_extern[fid] == 0) { return false; }
+    return span_is_text(files, (int)ast.fn_file[fid], (int)ast.fn_start[fid], (int)ast.fn_end[fid], "k_rt_target");
+}
+
+void sema_check_rt_target_call(struct Sema* s, int id, int fid) {
+    let ast = s.ast;
+    if (sema_fn_is_rt_target(ast, s.files, fid) == false) { return; }
+    if ((int)ast.fn_param_len[fid] == 0 && (int)ast.expr_b[id] == 0 && (int)ast.fn_ret[fid] == ty_int()) { return; }
+    sema_error(s, (int)ast.expr_tok[id], "k_rt_target must be declared and called as int k_rt_target()");
+}
+
 void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
     let ast = s.ast;
     let tok = (int)ast.expr_tok[id];
@@ -210,6 +222,7 @@ void sema_finish_call_idx_field(struct Sema* s, int id, int k) {
             return;
         }
         sema_check_call_const_args(s, fid, (int)ast.expr_a[id], tok);
+        sema_check_rt_target_call(s, id, fid);
         ast.expr_c[id] = (u64)fid;
         ast.expr_type[id] = ast.fn_ret[fid];
         return;

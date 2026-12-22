@@ -15,16 +15,22 @@ const KOS_SYS_FB_SIZE = 200;
 const KOS_SYS_FB_RECT = 201;
 const KOS_SYS_FB_TEXT = 202;
 const KOS_SYS_POLL_EVENT = 203;
+const KOS_SYS_WIN_CREATE = 210;
+const KOS_SYS_WIN_PRESENT = 211;
+const KOS_SYS_WIN_POLL = 212;
+const KOS_SYS_WIN_CLOSE = 213;
 
 const KOS_O_RDONLY = 0;
 const KOS_O_WRONLY = 1;
 const KOS_O_CREAT = 64;
+const KOS_O_TRUNC = 512;
 
 struct KosEvent {
     int key;
     int buttons;
     int mx;
     int my;
+    int closed;
 }
 
 int kos_read(int fd, u8* buf, int count) {
@@ -99,11 +105,15 @@ int kos_fb_packed_size() {
 }
 
 int kos_fb_width() {
-    return (kos_fb_packed_size() >> 16) & 65535;
+    let packed = kos_fb_packed_size();
+    if (packed < 0) { return 0; }
+    return (packed >> 16) & 65535;
 }
 
 int kos_fb_height() {
-    return kos_fb_packed_size() & 65535;
+    let packed = kos_fb_packed_size();
+    if (packed < 0) { return 0; }
+    return packed & 65535;
 }
 
 void kos_fb_rect(int x, int y, int w, int h, u32 rgb) {
@@ -121,9 +131,58 @@ void kos_fb_text(int x, int y, char* s, u32 rgb) {
 
 void kos_poll_event(struct KosEvent* ev) {
     assert((int)ev != 0);
-    let raw = (u64)k_rt_syscall(KOS_SYS_POLL_EVENT, 0, 0, 0, 0, 0);
+    let rc = k_rt_syscall(KOS_SYS_POLL_EVENT, 0, 0, 0, 0, 0);
+    if (rc < 0) {
+        ev.key = 0;
+        ev.buttons = 0;
+        ev.mx = 0;
+        ev.my = 0;
+        ev.closed = 0;
+        return;
+    }
+    let raw = (u64)rc;
     ev.key = (int)(raw & (u64)255);
     ev.buttons = (int)((raw >> (u64)8) & (u64)255);
     ev.mx = (int)((raw >> (u64)16) & (u64)65535);
     ev.my = (int)((raw >> (u64)32) & (u64)65535);
+    ev.closed = 0;
+}
+
+int kos_win_create(char* title, int w, int h) {
+    assert((int)title != 0);
+    assert(w > 0 && w <= 65535 && h > 0 && h <= 65535);
+    let wh = (w << 16) | h;
+    return k_rt_syscall(KOS_SYS_WIN_CREATE, (int)title, wh, 0, 0, 0);
+}
+
+void kos_win_present(int id, u32* pixels, int w, int h) {
+    assert(id > 0 && (int)pixels != 0);
+    assert(w > 0 && w <= 65535 && h > 0 && h <= 65535);
+    let wh = (w << 16) | h;
+    let _rc = k_rt_syscall(KOS_SYS_WIN_PRESENT, id, (int)pixels, wh, 0, 0);
+}
+
+bool kos_win_poll(int id, struct KosEvent* ev) {
+    assert(id > 0 && (int)ev != 0);
+    let rc = k_rt_syscall(KOS_SYS_WIN_POLL, id, 0, 0, 0, 0);
+    if (rc < 0) {
+        ev.key = 0;
+        ev.buttons = 0;
+        ev.mx = 0;
+        ev.my = 0;
+        ev.closed = 1;
+        return false;
+    }
+    let raw = (u64)rc;
+    ev.key = (int)(raw & (u64)255);
+    ev.buttons = (int)((raw >> (u64)8) & (u64)127);
+    ev.closed = (int)((raw >> (u64)15) & (u64)1);
+    ev.mx = (int)((raw >> (u64)16) & (u64)65535);
+    ev.my = (int)((raw >> (u64)32) & (u64)65535);
+    return ev.closed == 0;
+}
+
+void kos_win_close(int id) {
+    assert(id > 0);
+    let _rc = k_rt_syscall(KOS_SYS_WIN_CLOSE, id, 0, 0, 0, 0);
 }

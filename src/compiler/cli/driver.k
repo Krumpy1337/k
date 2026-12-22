@@ -52,16 +52,17 @@ int driver_emit_arm64(struct Arena* arena, struct Ir* ir, struct Tokens* tokens,
     if (target == 4) { fmt_emit_macho64_arm64(&a, out); return a.had_error; }
     if (target == 6) { fmt_emit_uefi_pe64_arm64(&a, out); return a.had_error; }
     if (target == 7) { fmt_emit_krumpyos_elf_arm64(&a, out); return a.had_error; }
+    if (target == 9) { fmt_emit_elf64_arm64_at(&a, out, 1073741824); return a.had_error; }
     fmt_emit_elf64_arm64(&a, out);
     return a.had_error;
 }
 
 int driver_emit_native(struct Arena* arena, struct Ast* ast, struct Tokens* tokens, struct Files* files, struct Out* out, struct Out* err, int target, int trace) {
     struct Ir ir;
-    ir_init(&ir, arena, ast, files);
+    ir_init(&ir, arena, ast, files, target);
     ir_lower_all(&ir);
     if (trace == 0) { ir_opt_all(&ir); }
-    if (target >= 4 && target <= 7) {
+    if ((target >= 4 && target <= 7) || target == 9) {
         return driver_emit_arm64(arena, &ir, tokens, out, err, target);
     }
     struct X64 x;
@@ -118,7 +119,7 @@ int driver_dispatch(struct Arena* arena, struct Ast* ast, struct Tokens* tokens,
     }
     if (emit_asm == 8) {
         struct Ir ir;
-        ir_init(&ir, arena, ast, files);
+        ir_init(&ir, arena, ast, files, target);
         ir_lower_all(&ir);
         ir_opt_all(&ir);
         ir_dump_all(out, &ir);

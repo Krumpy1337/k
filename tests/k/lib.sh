@@ -30,6 +30,10 @@ target_key() {
     case "$1" in
         default | x86_64-unknown-linux-gnu) echo linux ;;
         x86_64-krumpyos) echo krumpyos ;;
+        aarch64-unknown-linux-gnu) echo linux-arm64 ;;
+        aarch64-apple-darwin) echo macos ;;
+        x86_64-kos) echo kos ;;
+        aarch64-kos) echo kos-arm64 ;;
         "${K_WINDOWS_TARGET:-x86_64-windows}") echo windows ;;
         *) echo "$1" ;;
     esac

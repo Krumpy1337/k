@@ -102,7 +102,7 @@ median_ns() {
 old_med=$(median_ns "${old_times[@]}")
 new_med=$(median_ns "${new_times[@]}")
 
-mapfile -t SRCS < compiler/sources.txt
+mapfile -t SRCS < src/compiler/sources.txt
 
 t0=$(date +%s%N)
 "$OLD_K" build "${SRCS[@]}" -o "$SCRATCH/self_old" "$TARGET"

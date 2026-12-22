@@ -1,4 +1,4 @@
-// targets: x86_64-unknown-linux-gnu x86_64-windows aarch64-apple-darwin aarch64-unknown-linux-gnu
+// targets: linux,windows,linux-arm64,macos
 // expect-exit: 42
 
 pure int read_const(const int* p) {

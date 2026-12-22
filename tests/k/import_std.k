@@ -1,4 +1,5 @@
-// targets: x86_64-unknown-linux-gnu x86_64-windows
+// targets: linux,windows
+// skip-asm: asm backend lowers assert to k_rt_exit and calls k_rt_write, which the test start stub does not define
 // expect-exit: 11
 
 import "std/str.k";

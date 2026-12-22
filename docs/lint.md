@@ -1,9 +1,9 @@
 # `k lint` rules
 
-`k lint` checks a K program against six rules adapted from the Power of 10. The rules apply to the K compiler in `compiler/`. The Rust host does not follow them.
+`k lint` checks a K program against eight rules adapted from the Power of 10. The compiler in `src/compiler/` follows them. `main.k` imports every compiler module, so one file lints the whole compiler:
 
 ```sh
-k lint $(cat compiler/sources.txt)
+k lint src/compiler/main.k
 ```
 
 ## How `k lint` reads a program
@@ -26,11 +26,11 @@ The exit status is 0 when the program has no violations, and 1 when it has a vio
 
 A call from function `f` to function `g` is an edge `f -> g` when `g` is defined in the program. Calls to `extern` functions and to builtins add no edge. A cycle of any length is a violation, so the rule bans direct recursion and mutual recursion.
 
-For each function, `k lint` finds the shortest cycle that starts and ends at that function, such as `call graph cycle is_even -> is_odd -> is_even`. It reports a cycle once for each distinct set of functions, at the first function in source order that finds it. After you remove one cycle, run `k lint` again, because a longer cycle through the same functions can remain.
+The message is `call graph cycle (recursion forbidden)`, at a function that `k lint` could not order because of a cycle.
 
 ## Rule 3. Block nesting depth is at most 3
 
-The function body has depth 0. Each `if` block, `else` block, `while` body, and bare `{ }` block adds 1 to the depth of the block around it. `k lint` reports the first block deeper than 3 in each function, at the line of its `{`.
+The function body has depth 0. Each `if` block, `else` block, loop body, and bare `{ }` block adds 1 to the depth of the block around it. `k lint` reports the first block deeper than 3 in each function, at the line of its `{`.
 
 ## Rule 4. No call discards a non-void result
 
@@ -66,3 +66,11 @@ while (steps < <bound>) {
 Rule 6 checks syntax only. It is a syntactic bound, not a termination proof. It proves that the loop runs at most `<bound>` times when nothing else writes `<counter>` and nothing in the body changes `<bound>`. `k lint` does not check either of those conditions. A limits function can also return any number.
 
 The last check confirms that a call follows the loop. It does not confirm that the call reports the step limit. Review the code after each loop for the `error: <phase> step limit <n> exceeded` diagnostic.
+
+## Rule 7. The bound of a range loop is fixed
+
+In `for (i in start..bound)`, `bound` must be an integer constant or one of the three bound forms from rule 6. It may also be one of those forms plus, minus, or times another operand.
+
+## Rule 8. Functions have guards
+
+`k lint` counts the asserts in the program, and the `if` blocks at depth 0 that end in `return` and have no `else`. The total must be at least twice the number of non-trivial functions. A function is non-trivial when its body has more than 15 lines. The rule covers the whole program, so `k lint` reports it once, at the first non-trivial function.

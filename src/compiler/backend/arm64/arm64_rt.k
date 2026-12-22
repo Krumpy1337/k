@@ -1,3 +1,17 @@
+bool a64_is_hosted(struct Arm64* a) {
+    return a.target == 4 || a.target == 5 || a.target == 9;
+}
+
+void a64_emit_syscall(struct Arm64* a, int linux_nr, int macos_nr, int kos_nr) {
+    if (a.target == 4) {
+        a64_mov_imm(a, 16, macos_nr);
+        a64_svc(a, 128);
+        return;
+    }
+    if (a.target == 9) { a64_mov_imm(a, 8, kos_nr); } else { a64_mov_imm(a, 8, linux_nr); }
+    a64_svc(a, 0);
+}
+
 void a64_emit_rt_print(struct Arm64* a) {
     a.rt_print_off = a.code_len;
     a64_mov_rr(a, 1, 0);
@@ -41,15 +55,12 @@ void a64_emit_rt_write_exit(struct Arm64* a) {
     a.rt_pos[5] = (u64)a.code_len;
     if (a.target == 7) {
         a64_emit_rt_write_pl011(a);
-    } else if (a.target == 4) {
-        a64_mov_imm(a, 16, 4);
-        a64_svc(a, 128);
-        a64_u32(a, (u32)0x54000043);
-        a64_movn(a, 0, 0, 0);
-        a64_u32(a, (u32)0xD65F03C0);
     } else {
-        a64_mov_imm(a, 8, 64);
-        a64_svc(a, 0);
+        a64_emit_syscall(a, 64, 4, 1);
+        if (a.target == 4) {
+            a64_u32(a, (u32)0x54000043);
+            a64_movn(a, 0, 0, 0);
+        }
         a64_u32(a, (u32)0xD65F03C0);
     }
     a.rt_pos[6] = (u64)a.code_len;
@@ -57,12 +68,8 @@ void a64_emit_rt_write_exit(struct Arm64* a) {
         a64_u32(a, (u32)0xD50342DF);
         a64_u32(a, (u32)0xD503207F);
         a64_u32(a, (u32)0x17FFFFFF);
-    } else if (a.target == 4) {
-        a64_mov_imm(a, 16, 1);
-        a64_svc(a, 128);
     } else {
-        a64_mov_imm(a, 8, 93);
-        a64_svc(a, 0);
+        a64_emit_syscall(a, 93, 1, 60);
     }
     a.rt_pos[7] = (u64)a.code_len;
     a64_mov_rr(a, 2, 1);
@@ -83,14 +90,9 @@ void a64_emit_rt_reserve_argc(struct Arm64* a) {
     if (a.target == 4) { a64_mov_imm(a, 3, 4098); } else { a64_mov_imm(a, 3, 34); }
     a64_mov_imm(a, 4, -1);
     a64_mov_imm(a, 5, 0);
-    if (a.target == 4) {
-        a64_mov_imm(a, 16, 197); a64_svc(a, 128);
-        a64_u32(a, (u32)0x54000043);
-    } else {
-        a64_mov_imm(a, 8, 222); a64_svc(a, 0);
-        a64_u32(a, (u32)0xB13FFC1F);
-        a64_u32(a, (u32)0x54000043);
-    }
+    a64_emit_syscall(a, 222, 197, 9);
+    if (a.target != 4) { a64_u32(a, (u32)0xB13FFC1F); }
+    a64_u32(a, (u32)0x54000043);
     a64_mov_imm(a, 0, 0);
     a64_u32(a, (u32)0xD65F03C0);
 
@@ -160,26 +162,21 @@ void a64_emit_rt_rw_file(struct Arm64* a, int is_write) {
     a64_mov_rr(a, 19, 2);
     a64_mov_rr(a, 20, 3);
     a64_emit_rt_copy_path(a);
-    let b_fail = 0;
-    if (a.target == 4) {
-        a64_add_imm(a, 0, 31, 64);
-        if (is_write != 0) { a64_mov_imm(a, 1, 1537); } else { a64_mov_imm(a, 1, 0); }
-        a64_mov_imm(a, 2, 493);
-        a64_mov_imm(a, 16, 5);
-        a64_svc(a, 128);
-        b_fail = a.code_len;
-        a64_u32(a, (u32)0x54000002);
-    } else {
+    let path_reg = 0;
+    if (a.target != 4 && a.target != 9) {
         a64_mov_imm(a, 0, -100);
-        a64_add_imm(a, 1, 31, 64);
-        if (is_write != 0) { a64_mov_imm(a, 2, 577); } else { a64_mov_imm(a, 2, 0); }
-        a64_mov_imm(a, 3, 493);
-        a64_mov_imm(a, 8, 56);
-        a64_svc(a, 0);
-        a64_cmp_imm(a, 0, 0);
-        b_fail = a.code_len;
-        a64_u32(a, (u32)0x5400000B);
+        path_reg = 1;
     }
+    a64_add_imm(a, path_reg, 31, 64);
+    let flags = 0;
+    if (is_write != 0) { flags = 577; }
+    if (is_write != 0 && a.target == 4) { flags = 1537; }
+    a64_mov_imm(a, path_reg + 1, flags);
+    if (a.target != 9) { a64_mov_imm(a, path_reg + 2, 493); }
+    a64_emit_syscall(a, 56, 5, 2);
+    if (a.target != 4) { a64_cmp_imm(a, 0, 0); }
+    let b_fail = a.code_len;
+    a64_u32(a, (u32)0x54000000);
     a64_emit_rt_rw_loop(a, is_write, b_fail);
 }
 
@@ -193,9 +190,8 @@ void a64_emit_rt_rw_loop(struct Arm64* a, int is_write, int b_fail) {
     a64_mov_rr(a, 0, 21);
     a64_alu_rr(a, (u32)0x8B000000, 1, 19, 22);
     a64_alu_rr(a, (u32)0xCB000000, 2, 20, 22);
+    if (is_write != 0) { a64_emit_syscall(a, 64, 4, 1); } else { a64_emit_syscall(a, 63, 3, 0); }
     if (a.target == 4) {
-        if (is_write != 0) { a64_mov_imm(a, 16, 4); } else { a64_mov_imm(a, 16, 3); }
-        a64_svc(a, 128);
         let b_cs = a.code_len;
         a64_u32(a, (u32)0x54000042);
         a64_cmp_imm(a, 0, 0);
@@ -206,8 +202,6 @@ void a64_emit_rt_rw_loop(struct Arm64* a, int is_write, int b_fail) {
         a64_patch_u32(a, b_cs, (u32)0x54000002 | ((u32)(((a.code_len - b_cs) / 4) & 524287) << (u32)5));
         a64_patch_u32(a, b_close2, (u32)0x5400000D | ((u32)(((a.code_len - b_close2) / 4) & 524287) << (u32)5));
     } else {
-        if (is_write != 0) { a64_mov_imm(a, 8, 64); } else { a64_mov_imm(a, 8, 63); }
-        a64_svc(a, 0);
         a64_cmp_imm(a, 0, 0);
         let b_close2 = a.code_len;
         a64_u32(a, (u32)0x5400000D);
@@ -217,8 +211,7 @@ void a64_emit_rt_rw_loop(struct Arm64* a, int is_write, int b_fail) {
     }
     a64_patch_u32(a, b_close1, (u32)0x54000002 | ((u32)(((a.code_len - b_close1) / 4) & 524287) << (u32)5));
     a64_mov_rr(a, 0, 21);
-    if (a.target == 4) { a64_mov_imm(a, 16, 6); a64_svc(a, 128); }
-    else { a64_mov_imm(a, 8, 57); a64_svc(a, 0); }
+    a64_emit_syscall(a, 57, 6, 3);
     if (is_write != 0) { a64_mov_imm(a, 0, 0); } else { a64_mov_rr(a, 0, 22); }
     let b_ret = a.code_len;
     a64_u32(a, (u32)0x14000000);
@@ -238,7 +231,7 @@ void a64_emit_rt_rw_loop(struct Arm64* a, int is_write, int b_fail) {
 void a64_emit_all_runtime(struct Arm64* a) {
     a64_emit_rt_write_exit(a);
     if (a.has_print != 0) { a64_emit_rt_print(a); }
-    if (a.target == 4 || a.target == 5) {
+    if (a64_is_hosted(a)) {
         a64_emit_rt_reserve_argc(a);
         a64_emit_rt_argv(a);
         a64_emit_rt_rw_file(a, 0);
@@ -255,6 +248,7 @@ void a64_emit_all_runtime(struct Arm64* a) {
     a64_mov_rr(a, 2, 3);
     a64_mov_rr(a, 3, 4);
     a64_mov_rr(a, 4, 5);
+    if (a.target == 9) { a64_mov_imm(a, 5, 0); }
     if (a.target == 4) { a64_svc(a, 128); } else { a64_svc(a, 0); }
     a64_u32(a, (u32)0xD65F03C0);
     if (a.target == 6) {
@@ -262,8 +256,8 @@ void a64_emit_all_runtime(struct Arm64* a) {
         return;
     }
     a.entry_off = a.code_len;
-    if (a.target == 4 || a.target == 5) {
-        if (a.target == 5) {
+    if (a64_is_hosted(a)) {
+        if (a.target != 4) {
             a64_ldr_sp(a, 0, 0);
             a64_add_imm(a, 1, 31, 8);
         }

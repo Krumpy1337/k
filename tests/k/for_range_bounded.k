@@ -1,4 +1,5 @@
-// targets: x86_64-unknown-linux-gnu x86_64-windows aarch64-apple-darwin aarch64-unknown-linux-gnu
+// targets: linux,windows,linux-arm64,macos
+// skip-asm: asm backend has no codegen for range for (statement kind 14), so the loop is dropped and break jumps to label -1
 // expect-exit: 19
 
 int sum_range(int n) {

@@ -1,4 +1,4 @@
-// targets: x86_64-unknown-linux-gnu x86_64-windows
+// targets: linux,windows
 // expect-exit: 42
 
 pure int add_scaled(int a, int b) {

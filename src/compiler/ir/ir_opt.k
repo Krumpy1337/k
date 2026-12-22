@@ -152,6 +152,13 @@ void ir_fold_cast_const(struct Ir* ir, int id, int from_ty, int to_ty, u64 raw) 
     }
 }
 
+bool ir_val_is_norm(struct Ir* ir, int v, int ty) {
+    let op = (int)ir.inst_op[v];
+    if (op == IR_CMP || op == IR_LNOT || op == IR_BLK_PARAM) { return true; }
+    if (ty_strip_quals((int)ir.inst_ty[v]) != ty) { return false; }
+    return op == IR_CAST || (ty_base(ty) != 9 && (op == IR_LOAD_LOCAL || op == IR_LOAD_MEM || op == IR_LOAD_VOL));
+}
+
 bool ir_can_elide_cast(struct Ir* ir, int a, int from_ty, int to_ty) {
     if (ty_is_float(from_ty) || ty_is_float(to_ty)) { return false; }
     let tb = ty_base(to_ty);
@@ -179,7 +186,8 @@ void ir_opt_alg_unary(struct Ir* ir, int id, int op) {
     if (op == IR_CAST) {
         let to_ty = ty_strip_quals((int)ir.inst_ty[id]);
         let from_ty = ty_strip_quals((int)ir.inst_b[id]);
-        if (to_ty == from_ty || ir_can_elide_cast(ir, a, from_ty, to_ty)) {
+        let same = to_ty == from_ty && (ast_type_size(ir.ast, to_ty) >= 8 || ir_val_is_norm(ir, a, to_ty));
+        if (same || ir_can_elide_cast(ir, a, from_ty, to_ty)) {
             ir.inst_op[id] = (u8)IR_COPY;
             ir.inst_a[id] = (u64)a;
             return;
@@ -197,11 +205,10 @@ int ir_set_pow2_const(struct Ir* ir, int start, int count, int id, int b, int ne
     }
     let j = id - 1;
     for (_ in 0..64) {
-        if (j < start) { return -1; }
+        if (j < start || (int)ir.inst_blk[j] != (int)ir.inst_blk[id]) { return -1; }
         if ((int)ir.inst_op[j] == IR_NOP) {
             ir.inst_op[j] = (u8)IR_CONST;
             ir.inst_ty[j] = ir.inst_ty[b];
-            ir.inst_blk[j] = ir.inst_blk[id];
             ir.inst_a[j] = (u64)new_val;
             ir.inst_b[j] = (u64)0;
             ir.inst_c[j] = (u64)0;
@@ -382,7 +389,7 @@ void ir_opt_fwd_local(struct Ir* ir, int start, int count, int id) {
             ir.inst_a[id] = (u64)ir_chase_copy(ir, (int)ir.inst_b[j]);
             return;
         }
-        if (op == IR_STORE_MEM || op == IR_STORE_VOL || ((op == IR_CALL || op == IR_CALL_IND) && (int)ir.inst_io[j] != 0)) {
+        if (op == IR_STORE_MEM || op == IR_STORE_VOL || ((op == IR_CALL || op == IR_CALL_IND || op == IR_INTRINSIC) && (int)ir.inst_io[j] != 0)) {
             if (ir_local_addr_taken(ir, start, count, lid)) { return; }
         }
         j -= 1;
@@ -467,7 +474,7 @@ bool ir_same_mem_addr(struct Ir* ir, int a1, int a2) {
     return false;
 }
 
-void ir_opt_fwd_mem(struct Ir* ir, int start, int id) {
+void ir_opt_fwd_mem(struct Ir* ir, int start, int count, int id) {
     if ((int)ir.inst_op[id] != IR_LOAD_MEM) { return; }
     let addr = ir_chase_copy(ir, (int)ir.inst_a[id]);
     let ty = (int)ir.inst_ty[id];
@@ -481,6 +488,7 @@ void ir_opt_fwd_mem(struct Ir* ir, int start, int id) {
         let op = (int)ir.inst_op[j];
         if (op == IR_STORE_VOL || op == IR_INTRINSIC || op == IR_CALL_IND) { return; }
         if (op == IR_CALL && (int)ir.inst_io[j] != 0 && ty_is_const(ty) == false) { return; }
+        if (op == IR_STORE_LOCAL && ir_addr_kind(ir, addr) != 2 && ir_local_addr_taken(ir, start, count, (int)ir.inst_a[j])) { return; }
         if (op == IR_STORE_MEM) {
             let sa = ir_chase_copy(ir, (int)ir.inst_a[j]);
             let sty = (int)ir.inst_ty[j];
@@ -582,7 +590,7 @@ void ir_emit_inlined_call(struct Ir* ir, int start, int count, int i, int call_i
         if (k < pcount) {
             let av = ir_remap_ssa(ir, start, start + count, (int)ir.inst_b[start + i + k]);
             let pty = (int)ir.ast.local_type[clstart + k];
-            if (ast_type_size(ir.ast, pty) < 8) { av = ir_emit(ir, IR_CAST, pty, av, ty_int(), 0); }
+            if (ast_type_size(ir.ast, pty) < 8) { av = ir_emit(ir, IR_CAST, ir_storage_ty(pty), av, ty_int(), 0); }
             ir.expr_val[start + i + k] = (u64)av;
         }
     }
@@ -671,70 +679,100 @@ void ir_opt_fn(struct Ir* ir, int fid) {
         ir_opt_fwd_local(ir, start, count, id);
         ir_opt_chase_ops(ir, id);
         ir_opt_alg_one(ir, start, count, id);
-        ir_opt_fwd_mem(ir, start, id);
+        ir_opt_fwd_mem(ir, start, count, id);
         ir_opt_cse_blk(ir, start, id);
         i += 1;
     }
     fail_steps("ir opt fn", limit_ir_insts());
 }
 
-bool ir_licm_find_loop(struct Ir* ir, int start, int count, int* out_bh, int* out_bt) {
+void ir_licm_index_blks(struct Ir* ir, int start, int count, int b0, int bn) {
+    for (k in 0..limit_eval_stack()) {
+        if (k >= bn) { break; }
+        ir.wk_kind[k] = (u64)count;
+        ir.wk_id[k] = (u64)0;
+    }
+    let cur = -1;
     let i = 0;
     let steps = 0;
     while (steps < limit_ir_insts()) {
         steps += 1;
-        if (i >= count) { return false; }
+        if (i >= count) { return; }
+        let b = (int)ir.inst_blk[start + i] - b0;
+        if (b != cur) {
+            cur = b;
+            ir.wk_kind[b] = (u64)i;
+        }
+        i += 1;
+    }
+    fail_steps("ir licm index", limit_ir_insts());
+}
+
+int ir_licm_find_loop(struct Ir* ir, int start, int count, int b0, int* out_bh) {
+    let last = -1;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (i >= count) { return last; }
         let id = start + i;
         if ((int)ir.inst_op[id] == IR_JMP) {
             let bh = (int)ir.inst_a[id];
-            let bt = (int)ir.inst_blk[id];
-            if (bh < bt && bh > (int)ir.inst_blk[start]) {
-                *out_bh = bh;
-                *out_bt = bt;
-                return true;
-            }
+            let back = (int)ir.wk_kind[bh - b0] <= i && bh != (int)ir.inst_blk[start];
+            if (back && last < 0) { *out_bh = bh; }
+            if (back && bh == *out_bh) { last = i; }
         }
         i += 1;
     }
     fail_steps("ir licm loop", limit_ir_insts());
-    return false;
+    return -1;
 }
 
-int ir_licm_check_entry(struct Ir* ir, int start, int count, int bh, int bt) {
-    let pre = bh - 1;
-    let pre_last = -1;
+void ir_licm_mark_loop_blks(struct Ir* ir, int start, int b0, int bh, int last) {
+    let i = (int)ir.wk_kind[bh - b0];
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (i > last) { return; }
+        ir.wk_id[(int)ir.inst_blk[start + i] - b0] = (u64)1;
+        i += 1;
+    }
+    fail_steps("ir licm blks", limit_ir_insts());
+}
+
+bool ir_licm_in_loop(struct Ir* ir, int b0, int b) {
+    return (int)ir.wk_id[b - b0] != 0;
+}
+
+bool ir_licm_single_entry(struct Ir* ir, int start, int count, int b0, int bh) {
+    let entries = 0;
     let i = 0;
     let steps = 0;
     while (steps < limit_ir_insts()) {
         steps += 1;
-        if (i >= count) { return pre_last; }
+        if (i >= count) { return entries == 1; }
         let id = start + i;
-        let b = (int)ir.inst_blk[id];
         let op = (int)ir.inst_op[id];
-        if (b == pre && op != IR_NOP) { pre_last = id; }
-        if (b < bh || b > bt) {
-            if (op == IR_JMP && (int)ir.inst_a[id] > bh && (int)ir.inst_a[id] <= bt) { return -1; }
-            if (op == IR_BR && (((int)ir.inst_b[id] > bh && (int)ir.inst_b[id] <= bt) || ((int)ir.inst_c[id] > bh && (int)ir.inst_c[id] <= bt))) { return -1; }
+        let b = (int)ir.inst_blk[id];
+        let outside = !ir_licm_in_loop(ir, b0, b);
+        if (outside && op == IR_JMP && ir_licm_in_loop(ir, b0, (int)ir.inst_a[id])) {
+            if (b != bh - 1 || (int)ir.inst_a[id] != bh) { return false; }
+            entries += 1;
         }
+        if (outside && op == IR_BR && (ir_licm_in_loop(ir, b0, (int)ir.inst_b[id]) || ir_licm_in_loop(ir, b0, (int)ir.inst_c[id]))) { return false; }
         i += 1;
     }
     fail_steps("ir licm entry", limit_ir_insts());
-    return -1;
+    return false;
 }
 
-bool ir_licm_single_entry(struct Ir* ir, int start, int count, int bh, int bt) {
-    let pre_last = ir_licm_check_entry(ir, start, count, bh, bt);
-    if (pre_last < 0 || (int)ir.inst_op[pre_last] != IR_JMP || (int)ir.inst_a[pre_last] != bh) { return false; }
-    return true;
-}
-
-bool ir_licm_val_inv(struct Ir* ir, int start, int bh, int v) {
+bool ir_licm_val_inv(struct Ir* ir, int start, int b0, int v) {
     if (v < start) { return true; }
-    if ((int)ir.inst_blk[v] < bh) { return true; }
+    if (!ir_licm_in_loop(ir, b0, (int)ir.inst_blk[v])) { return true; }
     return (int)ir.wk_flag[v - start] != 0;
 }
 
-bool ir_licm_local_inv(struct Ir* ir, int start, int count, int bh, int bt, int lid) {
+bool ir_licm_local_inv(struct Ir* ir, int start, int count, int b0, int lid) {
     if (ir_local_addr_taken(ir, start, count, lid)) { return false; }
     let i = 0;
     let steps = 0;
@@ -742,35 +780,34 @@ bool ir_licm_local_inv(struct Ir* ir, int start, int count, int bh, int bt, int 
         steps += 1;
         if (i >= count) { return true; }
         let id = start + i;
-        let b = (int)ir.inst_blk[id];
-        if (b >= bh && b <= bt && (int)ir.inst_op[id] == IR_STORE_LOCAL && (int)ir.inst_a[id] == lid) { return false; }
+        if ((int)ir.inst_op[id] == IR_STORE_LOCAL && (int)ir.inst_a[id] == lid && ir_licm_in_loop(ir, b0, (int)ir.inst_blk[id])) { return false; }
         i += 1;
     }
     fail_steps("ir licm loc", limit_ir_insts());
     return false;
 }
 
-bool ir_licm_arg_ok(struct Ir* ir, int start, int count, int bh, int bt, int v) {
-    if (ir_licm_val_inv(ir, start, bh, v)) { return true; }
+bool ir_licm_arg_ok(struct Ir* ir, int start, int count, int b0, int v) {
+    if (ir_licm_val_inv(ir, start, b0, v)) { return true; }
     let vop = (int)ir.inst_op[v];
     if (vop == IR_CONST) { return true; }
-    if (vop == IR_LOAD_LOCAL) { return ir_licm_local_inv(ir, start, count, bh, bt, (int)ir.inst_a[v]); }
+    if (vop == IR_LOAD_LOCAL) { return ir_licm_local_inv(ir, start, count, b0, (int)ir.inst_a[v]); }
     return false;
 }
 
-bool ir_licm_is_inv_inst(struct Ir* ir, int start, int count, int bh, int bt, int id) {
+bool ir_licm_is_inv_inst(struct Ir* ir, int start, int count, int b0, int id) {
     let op = (int)ir.inst_op[id];
     if (op == IR_ADDR_GLOBAL) { return true; }
     let ia = (int)ir.inst_a[id];
     let ib = (int)ir.inst_b[id];
     if (ty_is_float((int)ir.inst_ty[id]) && (op == IR_ADD || op == IR_SUB || op == IR_MUL || op == IR_DIV)) {
-        return ir_licm_arg_ok(ir, start, count, bh, bt, ia) && ir_licm_arg_ok(ir, start, count, bh, bt, ib);
+        return ir_licm_arg_ok(ir, start, count, b0, ia) && ir_licm_arg_ok(ir, start, count, b0, ib);
     }
     if ((op != IR_ADD && op != IR_SUB && op != IR_MUL && op != IR_SHL) || ty_is_float((int)ir.inst_ty[id])) { return false; }
-    return ir_licm_arg_ok(ir, start, count, bh, bt, ia) && ir_licm_arg_ok(ir, start, count, bh, bt, ib);
+    return ir_licm_arg_ok(ir, start, count, b0, ia) && ir_licm_arg_ok(ir, start, count, b0, ib);
 }
 
-int ir_licm_mark_inv(struct Ir* ir, int start, int count, int bh, int bt) {
+int ir_licm_mark_inv(struct Ir* ir, int start, int count, int b0, int bh) {
     let moved = 0;
     let i = 0;
     let steps = 0;
@@ -780,7 +817,7 @@ int ir_licm_mark_inv(struct Ir* ir, int start, int count, int bh, int bt) {
         ir.wk_flag[i] = (u64)0;
         let id = start + i;
         let b = (int)ir.inst_blk[id];
-        if (b > bh && b <= bt && moved < 16 && ir_licm_is_inv_inst(ir, start, count, bh, bt, id)) {
+        if (b != bh && ir_licm_in_loop(ir, b0, b) && moved < 16 && ir_licm_is_inv_inst(ir, start, count, b0, id)) {
             ir.wk_flag[i] = (u64)1;
             moved += 1;
         }
@@ -790,15 +827,15 @@ int ir_licm_mark_inv(struct Ir* ir, int start, int count, int bh, int bt) {
     return 0;
 }
 
-int ir_licm_clone_arg(struct Ir* ir, int pre, int start, int bh, int v) {
-    if (v < start || (int)ir.inst_blk[v] < bh || (int)ir.wk_flag[v - start] != 0) { return -1; }
+int ir_licm_clone_arg(struct Ir* ir, int pre, int start, int b0, int v) {
+    if (v < start || !ir_licm_in_loop(ir, b0, (int)ir.inst_blk[v]) || (int)ir.wk_flag[v - start] != 0) { return -1; }
     ir.cur_blk = pre;
     let cv = ir_emit(ir, (int)ir.inst_op[v], (int)ir.inst_ty[v], (int)ir.inst_a[v], (int)ir.inst_b[v], (int)ir.inst_c[v]);
     ir.expr_val[v] = (u64)cv;
     return cv;
 }
 
-void ir_licm_emit_hoisted(struct Ir* ir, int start, int count, int bh, int pre) {
+void ir_licm_emit_hoisted(struct Ir* ir, int start, int count, int b0, int pre) {
     let i = 0;
     let steps = 0;
     while (steps < limit_ir_insts()) {
@@ -810,8 +847,8 @@ void ir_licm_emit_hoisted(struct Ir* ir, int start, int count, int bh, int pre) 
             let cb = -1;
             let op = (int)ir.inst_op[src];
             if (ir_op_is_bin(op)) {
-                ca = ir_licm_clone_arg(ir, pre, start, bh, (int)ir.inst_a[src]);
-                cb = ir_licm_clone_arg(ir, pre, start, bh, (int)ir.inst_b[src]);
+                ca = ir_licm_clone_arg(ir, pre, start, b0, (int)ir.inst_a[src]);
+                cb = ir_licm_clone_arg(ir, pre, start, b0, (int)ir.inst_b[src]);
             }
             let nid = ir_append_remapped(ir, src, pre, start, start + count);
             ir.expr_val[src] = (u64)nid;
@@ -826,12 +863,16 @@ void ir_licm_emit_hoisted(struct Ir* ir, int start, int count, int bh, int pre) 
 void ir_opt_licm_fn(struct Ir* ir, int fid) {
     let start = (int)ir.fn_inst_start[fid];
     let count = (int)ir.fn_inst_len[fid];
-    if (count > limit_eval_stack()) { return; }
+    let b0 = (int)ir.fn_blk_start[fid];
+    let bn = (int)ir.fn_blk_len[fid];
+    if (count > limit_eval_stack() || bn > limit_eval_stack()) { return; }
+    ir_licm_index_blks(ir, start, count, b0, bn);
     let bh = -1;
-    let bt = -1;
-    if (!ir_licm_find_loop(ir, start, count, &bh, &bt)) { return; }
-    if (!ir_licm_single_entry(ir, start, count, bh, bt)) { return; }
-    let moved = ir_licm_mark_inv(ir, start, count, bh, bt);
+    let last = ir_licm_find_loop(ir, start, count, b0, &bh);
+    if (last < 0) { return; }
+    ir_licm_mark_loop_blks(ir, start, b0, bh, last);
+    if (!ir_licm_single_entry(ir, start, count, b0, bh)) { return; }
+    let moved = ir_licm_mark_inv(ir, start, count, b0, bh);
     if (moved == 0 || ir.inst_len + count + moved * 3 + 16 >= limit_ir_insts()) { return; }
     let pre = bh - 1;
     let new_start = ir.inst_len;
@@ -848,7 +889,7 @@ void ir_opt_licm_fn(struct Ir* ir, int fid) {
         let b = (int)ir.inst_blk[id];
         let op = (int)ir.inst_op[id];
         if (b == pre && op == IR_JMP && (int)ir.inst_a[id] == bh) {
-            ir_licm_emit_hoisted(ir, start, count, bh, pre);
+            ir_licm_emit_hoisted(ir, start, count, b0, pre);
         }
         if ((int)ir.wk_flag[i] == 0 && op != IR_NOP) {
             let nid = ir_append_remapped(ir, id, b, start, start + count);
@@ -955,7 +996,7 @@ bool ir_tailrec_check(struct Ir* ir, int fid, int start, int count, int plen, in
     return false;
 }
 
-int ir_tailrec_clone_locals(struct Ast* ast, int fid, int plen, int ret_ty) {
+int ir_tailrec_clone_locals(struct Ast* ast, int fid, int plen) {
     let l0 = (int)ast.fn_local_start[fid];
     let nloc = (int)ast.fn_local_len[fid];
     let nl0 = ast.local_len;
@@ -971,7 +1012,7 @@ int ir_tailrec_clone_locals(struct Ast* ast, int fid, int plen, int ret_ty) {
         ast.local_len += 1;
     }
     let acc_lid = ast.local_len;
-    ast.local_type[acc_lid] = (u64)ret_ty;
+    ast.local_type[acc_lid] = (u64)ty_int();
     ast.local_len += 1;
     let pstart = (int)ast.fn_param_start[fid];
     for (pi in 0..4) {
@@ -996,16 +1037,18 @@ int ir_tailrec_emit_call(struct Ir* ir, int fid, int start, int count, int id, i
     ir.cur_blk = b;
     let acc_first = kind == 2 && other >= start && (int)ir.inst_op[other] == IR_LOAD_LOCAL;
     if (acc_first) {
-        let ac = ir_emit(ir, IR_LOAD_LOCAL, (int)ast.fn_ret[fid], acc_lid, 0, 0);
-        let ad = ir_emit(ir, IR_ADD, (int)ast.fn_ret[fid], ac, ir_remap_ssa(ir, start, start + count, other), 0);
-        let _sa = ir_emit(ir, IR_STORE_LOCAL, (int)ast.fn_ret[fid], acc_lid, ad, 0);
+        let ac = ir_emit(ir, IR_LOAD_LOCAL, ty_int(), acc_lid, 0, 0);
+        let ad = ir_emit(ir, IR_ADD, ty_int(), ac, ir_remap_ssa(ir, start, start + count, other), 0);
+        let _sa = ir_emit(ir, IR_STORE_LOCAL, ty_int(), acc_lid, ad, 0);
     }
     for (k in 0..4) {
         if (k < plen) {
             let av = ir_remap_ssa(ir, start, start + count, (int)ir.inst_b[id - plen + k]);
             let tlid = acc_lid + 1 + k;
             if (plen == 1) { tlid = (int)ast.param_local[pstart]; }
-            let _st = ir_emit(ir, IR_STORE_LOCAL, (int)ast.local_type[tlid], tlid, av, 0);
+            let pty = (int)ast.local_type[tlid];
+            if (ast_type_size(ast, pty) < 8) { av = ir_emit(ir, IR_CAST, ir_storage_ty(pty), av, ty_int(), 0); }
+            let _st = ir_emit(ir, IR_STORE_LOCAL, pty, tlid, av, 0);
         }
     }
     if (plen > 1) {
@@ -1018,9 +1061,9 @@ int ir_tailrec_emit_call(struct Ir* ir, int fid, int start, int count, int id, i
         }
     }
     if (kind == 2 && !acc_first) {
-        let ac = ir_emit(ir, IR_LOAD_LOCAL, (int)ast.fn_ret[fid], acc_lid, 0, 0);
-        let ad = ir_emit(ir, IR_ADD, (int)ast.fn_ret[fid], ac, ir_remap_ssa(ir, start, start + count, other), 0);
-        let _sa = ir_emit(ir, IR_STORE_LOCAL, (int)ast.fn_ret[fid], acc_lid, ad, 0);
+        let ac = ir_emit(ir, IR_LOAD_LOCAL, ty_int(), acc_lid, 0, 0);
+        let ad = ir_emit(ir, IR_ADD, ty_int(), ac, ir_remap_ssa(ir, start, start + count, other), 0);
+        let _sa = ir_emit(ir, IR_STORE_LOCAL, ty_int(), acc_lid, ad, 0);
     }
     let _j = ir_emit(ir, IR_JMP, 0, nb0 + 1, 0, 0);
     return kind + 1;
@@ -1048,8 +1091,8 @@ int ir_tailrec_emit_step(struct Ir* ir, int fid, int start, int count, int i, in
     }
     if (op == IR_RET && uses_acc != 0 && (int)ir.inst_a[id] >= 0) {
         ir.cur_blk = b;
-        let ac = ir_emit(ir, IR_LOAD_LOCAL, (int)ast.fn_ret[fid], acc_lid, 0, 0);
-        let sum = ir_emit(ir, IR_ADD, (int)ast.fn_ret[fid], ac, ir_remap_ssa(ir, start, start + count, (int)ir.inst_a[id]), 0);
+        let ac = ir_emit(ir, IR_LOAD_LOCAL, ty_int(), acc_lid, 0, 0);
+        let sum = ir_emit(ir, IR_ADD, ty_int(), ac, ir_remap_ssa(ir, start, start + count, (int)ir.inst_a[id]), 0);
         let nid = ir_emit(ir, IR_RET, 0, sum, 0, 0);
         ir.expr_val[id] = (u64)nid;
         return 1;
@@ -1081,14 +1124,14 @@ void ir_opt_tailrec_fn(struct Ir* ir, int fid) {
     let b0 = (int)ir.fn_blk_start[fid];
     let bn = (int)ir.fn_blk_len[fid];
     if (ast.local_len + nloc + 6 >= limit_locals() || ir.blk_len + bn + 2 >= limit_ir_blocks() || ir.inst_len + count * 2 + 32 >= limit_ir_insts()) { return; }
-    let nl0 = ir_tailrec_clone_locals(ast, fid, plen, ret_ty);
+    let nl0 = ir_tailrec_clone_locals(ast, fid, plen);
     let acc_lid = nl0 + nloc;
     let nb0 = ir.blk_len;
     ir.blk_len += bn + 1;
     let new_start = ir.inst_len;
     ir.cur_blk = nb0;
-    let zc = ir_emit(ir, IR_CONST, ret_ty, 0, 0, 0);
-    let _zs = ir_emit(ir, IR_STORE_LOCAL, ret_ty, acc_lid, zc, 0);
+    let zc = ir_emit(ir, IR_CONST, ty_int(), 0, 0, 0);
+    let _zs = ir_emit(ir, IR_STORE_LOCAL, ty_int(), acc_lid, zc, 0);
     let _zj = ir_emit(ir, IR_JMP, 0, nb0 + 1, 0, 0);
     let i = 0;
     let steps = 0;
@@ -1178,7 +1221,7 @@ void ir_const_locals_rw_one(struct Ir* ir, int id, int l0, int nloc) {
     if (v < 0 || (int)ir.inst_op[v] != IR_CONST) { return; }
     let raw = ir.inst_a[v];
     let lty = (int)ir.ast.local_type[lid];
-    if (!ty_is_ptr(lty)) { raw = ir_narrow_const(ty_base(lty), raw); }
+    if (!ty_is_ptr(lty)) { raw = ir_narrow_const(ty_base(ir_storage_ty(lty)), raw); }
     ir.inst_op[id] = (u8)IR_CONST;
     ir.inst_a[id] = raw;
     ir.inst_b[id] = (u64)0;
@@ -1219,6 +1262,199 @@ void ir_opt_const_locals_fn(struct Ir* ir, int fid) {
     }
 }
 
+int ir_next_in_blk(struct Ir* ir, int end_i, int id) {
+    let blk = (int)ir.inst_blk[id];
+    let j = id + 1;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (j >= end_i || (int)ir.inst_blk[j] != blk) { return -1; }
+        if ((int)ir.inst_op[j] != IR_NOP) { return j; }
+        j += 1;
+    }
+    fail_steps("ir next in blk", limit_ir_insts());
+    return -1;
+}
+
+bool ir_bool_join_arg_ok(struct Ir* ir, int end_i, int id, int join) {
+    let t = ir_next_in_blk(ir, end_i, id);
+    if (t < 0) { return false; }
+    let op = (int)ir.inst_op[t];
+    if (op == IR_JMP) { return (int)ir.inst_a[t] == join; }
+    if (op != IR_BR || (int)ir.inst_op[(int)ir.inst_b[id]] != IR_CONST) { return false; }
+    return ((int)ir.inst_b[t] == join) != ((int)ir.inst_c[t] == join);
+}
+
+bool ir_bool_join_edges_ok(struct Ir* ir, int start, int count, int join) {
+    let args = 0;
+    let edges = 0;
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (i >= count) { return args > 0 && args == edges; }
+        let id = start + i;
+        let op = (int)ir.inst_op[id];
+        if (op == IR_BLK_ARG && (int)ir.inst_a[id] == join) {
+            if (!ir_bool_join_arg_ok(ir, start + count, id, join)) { return false; }
+            args += 1;
+        }
+        if (op == IR_JMP && (int)ir.inst_a[id] == join) { edges += 1; }
+        if (op == IR_BR && ((int)ir.inst_b[id] == join || (int)ir.inst_c[id] == join)) { edges += 1; }
+        i += 1;
+    }
+    fail_steps("ir bool edges", limit_ir_insts());
+    return false;
+}
+
+int ir_bool_join_br(struct Ir* ir, int start, int count, int param_id) {
+    let join = (int)ir.inst_blk[param_id];
+    if (param_id > start && (int)ir.inst_blk[param_id - 1] == join) { return -1; }
+    let br = ir_next_in_blk(ir, start + count, param_id);
+    if (br < 0 || (int)ir.inst_op[br] != IR_BR || (int)ir.inst_a[br] != param_id) { return -1; }
+    if ((int)ir.inst_b[br] == join || (int)ir.inst_c[br] == join || !ir_const_single_use(ir, start, count, param_id)) { return -1; }
+    if (!ir_bool_join_edges_ok(ir, start, count, join)) { return -1; }
+    return br;
+}
+
+int ir_bool_cond_source(struct Ir* ir, int v) {
+    if ((int)ir.inst_op[v] != IR_CMP || (int)ir.inst_c[v] != 28) { return v; }
+    let rhs = (int)ir.inst_b[v];
+    if ((int)ir.inst_op[rhs] != IR_CONST || (int)ir.inst_a[rhs] != 0) { return v; }
+    return (int)ir.inst_a[v];
+}
+
+void ir_thread_bool_arg(struct Ir* ir, int end_i, int id, int join, int bt, int bf) {
+    let v = (int)ir.inst_b[id];
+    let t = ir_next_in_blk(ir, end_i, id);
+    let known = (int)ir.inst_op[v] == IR_CONST;
+    let dest = bf;
+    if (known && (int)ir.inst_a[v] != 0) { dest = bt; }
+    ir.inst_op[id] = (u8)IR_NOP;
+    if ((int)ir.inst_op[t] == IR_BR) {
+        if ((int)ir.inst_b[t] == join) { ir.inst_b[t] = (u64)dest; } else { ir.inst_c[t] = (u64)dest; }
+        return;
+    }
+    if (known) { ir.inst_a[t] = (u64)dest; return; }
+    ir.inst_op[t] = (u8)IR_BR;
+    ir.inst_a[t] = (u64)ir_bool_cond_source(ir, v);
+    ir.inst_b[t] = (u64)bt;
+    ir.inst_c[t] = (u64)bf;
+}
+
+void ir_thread_bool_args(struct Ir* ir, int start, int count, int join, int br) {
+    let bt = (int)ir.inst_b[br];
+    let bf = (int)ir.inst_c[br];
+    for (i in 0..count) {
+        let id = start + i;
+        if ((int)ir.inst_op[id] == IR_BLK_ARG && (int)ir.inst_a[id] == join) { ir_thread_bool_arg(ir, start + count, id, join, bt, bf); }
+    }
+}
+
+bool ir_thread_bool_joins(struct Ir* ir, int start, int count) {
+    let changed = false;
+    let p = count - 1;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (p < 0) { return changed; }
+        let br = -1;
+        if ((int)ir.inst_op[start + p] == IR_BLK_PARAM) { br = ir_bool_join_br(ir, start, count, start + p); }
+        if (br >= 0) {
+            ir_thread_bool_args(ir, start, count, (int)ir.inst_blk[start + p], br);
+            ir.inst_op[start + p] = (u8)IR_NOP;
+            ir.inst_op[br] = (u8)IR_NOP;
+            changed = true;
+        }
+        p -= 1;
+    }
+    fail_steps("ir thread bool", limit_ir_insts());
+    return changed;
+}
+
+bool ir_all_nops(struct Ir* ir, int from_i, int end_i) {
+    let j = from_i;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (j >= end_i) { return true; }
+        if ((int)ir.inst_op[j] != IR_NOP) { return false; }
+        j += 1;
+    }
+    fail_steps("ir all nops", limit_ir_insts());
+    return false;
+}
+
+void ir_hoist_br_to_cmp(struct Ir* ir, int start, int id) {
+    let cmp = (int)ir.inst_a[id];
+    if (cmp < start || cmp + 1 >= id || (int)ir.inst_op[cmp] != IR_CMP || (int)ir.inst_blk[cmp] != (int)ir.inst_blk[id]) { return; }
+    let to = cmp + 1;
+    if (!ir_all_nops(ir, to, id)) { return; }
+    ir.inst_op[to] = (u8)IR_BR;
+    ir.inst_ty[to] = ir.inst_ty[id];
+    ir.inst_a[to] = ir.inst_a[id];
+    ir.inst_b[to] = ir.inst_b[id];
+    ir.inst_c[to] = ir.inst_c[id];
+    ir.inst_io[to] = (u32)0;
+    ir.inst_mem[to] = (u32)0;
+    ir.inst_op[id] = (u8)IR_NOP;
+}
+
+void ir_opt_tidy_fn(struct Ir* ir, int fid) {
+    let start = (int)ir.fn_inst_start[fid];
+    let count = (int)ir.fn_inst_len[fid];
+    let i = count - 1;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (i < 0) { return; }
+        let id = start + i;
+        if ((int)ir.inst_op[id] == IR_BR) { ir_hoist_br_to_cmp(ir, start, id); }
+        if ((int)ir.inst_op[id] == IR_NOP && i + 1 < count) { ir.inst_blk[id] = ir.inst_blk[id + 1]; }
+        i -= 1;
+    }
+    fail_steps("ir tidy fn", limit_ir_insts());
+}
+
+void ir_opt_thread_fn(struct Ir* ir, int fid) {
+    let start = (int)ir.fn_inst_start[fid];
+    let count = (int)ir.fn_inst_len[fid];
+    if (ir_thread_bool_joins(ir, start, count)) {
+        ir_opt_dce_fn(ir, start, count);
+        ir_opt_tidy_fn(ir, fid);
+    }
+}
+
+void ir_mark_read_locals(struct Ir* ir, int start, int count, int l0, int nloc) {
+    for (k in 0..nloc) { ir.wk_flag[k] = (u64)0; }
+    for (i in 0..count) {
+        let op = (int)ir.inst_op[start + i];
+        if (op == IR_LOAD_LOCAL || op == IR_ADDR_LOCAL) { ir.wk_flag[(int)ir.inst_a[start + i] - l0] = (u64)1; }
+    }
+}
+
+int ir_drop_dead_stores(struct Ir* ir, int start, int count, int l0) {
+    let dead = 0;
+    for (i in 0..count) {
+        let id = start + i;
+        if ((int)ir.inst_op[id] == IR_STORE_LOCAL && (int)ir.wk_flag[(int)ir.inst_a[id] - l0] == 0) {
+            ir.inst_op[id] = (u8)IR_NOP;
+            dead += 1;
+        }
+    }
+    return dead;
+}
+
+void ir_opt_dead_stores_fn(struct Ir* ir, int fid) {
+    let start = (int)ir.fn_inst_start[fid];
+    let count = (int)ir.fn_inst_len[fid];
+    let l0 = (int)ir.ast.fn_local_start[fid];
+    let nloc = (int)ir.ast.fn_local_len[fid];
+    if (nloc > limit_eval_stack()) { return; }
+    ir_mark_read_locals(ir, start, count, l0, nloc);
+    if (ir_drop_dead_stores(ir, start, count, l0) > 0) { ir_opt_dce_fn(ir, start, count); }
+}
+
 void ir_opt_all_pass2(struct Ir* ir) {
     let i = 0;
     let steps = 0;
@@ -1226,11 +1462,14 @@ void ir_opt_all_pass2(struct Ir* ir) {
         steps += 1;
         if (i >= ir.ast.fn_len) { return; }
         if ((int)ir.ast.fn_is_extern[i] == 0) {
+            ir_opt_thread_fn(ir, i);
             ir_opt_const_locals_fn(ir, i);
             ir_opt_fn(ir, i);
             ir_opt_licm_fn(ir, i);
             ir_opt_fn(ir, i);
             ir_opt_tailrec_fn(ir, i);
+            ir_opt_dead_stores_fn(ir, i);
+            ir_opt_tidy_fn(ir, i);
         }
         i += 1;
     }

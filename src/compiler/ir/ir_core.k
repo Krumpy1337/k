@@ -42,6 +42,7 @@ enum IrOp {
 struct Ir {
     struct Ast* ast;
     struct Files* files;
+    int target;
     u8* inst_op;
     u32* inst_ty;
     u64* inst_a;
@@ -80,9 +81,25 @@ struct Ir {
     int loop_end_blk;
 }
 
-void ir_init(struct Ir* ir, struct Arena* arena, struct Ast* ast, struct Files* files) {
+struct IrSelect {
+    int kind;
+    int local;
+    int t_start;
+    int t_end;
+    int t_store;
+    int t_val;
+    int f_start;
+    int f_end;
+    int f_store;
+    int f_val;
+    int join_blk;
+    int end_id;
+}
+
+void ir_init(struct Ir* ir, struct Arena* arena, struct Ast* ast, struct Files* files, int target) {
     ir.ast = ast;
     ir.files = files;
+    ir.target = target;
     let ic = limit_ir_insts();
     ir.inst_op = arena_bytes(arena, ic);
     ir.inst_ty = arena_u32s(arena, ic);
@@ -296,4 +313,116 @@ void ir_dump_all(struct Out* out, struct Ir* ir) {
         i += 1;
     }
     fail_steps("ir dump all", limit_functions());
+}
+
+int ir_storage_ty(int ty) {
+    if (!ty_is_ptr(ty) && ty_base(ty) == 9) { return ty_u8(); }
+    return ty;
+}
+
+bool ir_blk_only_pred(struct Ir* ir, int start, int count, int br_id, int target_blk) {
+    let i = 0;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (i >= count) { return true; }
+        let id = start + i;
+        let op = (int)ir.inst_op[id];
+        if (id != br_id) {
+            if (op == IR_JMP && (int)ir.inst_a[id] == target_blk) { return false; }
+            if (op == IR_BR && ((int)ir.inst_b[id] == target_blk || (int)ir.inst_c[id] == target_blk)) { return false; }
+        }
+        i += 1;
+    }
+    fail_steps("ir only pred", limit_ir_insts());
+    return false;
+}
+
+int ir_blk_end(struct Ir* ir, int start, int count, int from_i, int blk) {
+    let j = from_i;
+    let steps = 0;
+    while (steps < limit_ir_insts()) {
+        steps += 1;
+        if (j >= start + count || (int)ir.inst_blk[j] != blk) { return j; }
+        j += 1;
+    }
+    fail_steps("ir blk end", limit_ir_insts());
+    return from_i;
+}
+
+bool ir_select_op_ok(struct Ir* ir, int id) {
+    let op = (int)ir.inst_op[id];
+    if (op == IR_NOP || op == IR_CONST || op == IR_LOAD_LOCAL) { return true; }
+    if (ty_is_float((int)ir.inst_ty[id])) { return false; }
+    if (op == IR_ADD || op == IR_SUB || op == IR_MUL || op == IR_AND || op == IR_OR || op == IR_XOR) { return true; }
+    return (op == IR_SHL || op == IR_SHR) && (int)ir.inst_op[(int)ir.inst_b[id]] == IR_CONST;
+}
+
+int ir_select_arm_store(struct Ir* ir, int from_i, int end_i, int join_blk) {
+    let last = end_i - 1;
+    if (last < from_i || (int)ir.inst_op[last] != IR_JMP || (int)ir.inst_a[last] != join_blk) { return -1; }
+    let st = -1;
+    for (k in 0..12) {
+        let pos = from_i + k;
+        if (pos == last) { return st; }
+        let op = (int)ir.inst_op[pos];
+        if (st >= 0 && op != IR_NOP) { return -1; }
+        if (op == IR_STORE_LOCAL) { st = pos; }
+        else if (!ir_select_op_ok(ir, pos)) { return -1; }
+    }
+    return -1;
+}
+
+bool ir_select_is_const_step(struct Ir* ir, int val_id, int lid) {
+    let op = (int)ir.inst_op[val_id];
+    if (op != IR_ADD && op != IR_SUB) { return false; }
+    let ia = (int)ir.inst_a[val_id];
+    let ib = (int)ir.inst_b[val_id];
+    return (int)ir.inst_op[ia] == IR_LOAD_LOCAL && (int)ir.inst_a[ia] == lid && (int)ir.inst_op[ib] == IR_CONST;
+}
+
+bool ir_select_match_else(struct Ir* ir, int start, int count, int br_id, struct IrSelect* out) {
+    let bf = (int)ir.inst_c[br_id];
+    if (!ir_blk_only_pred(ir, start, count, br_id, bf)) { return false; }
+    out.f_start = out.t_end;
+    out.f_end = ir_blk_end(ir, start, count, out.f_start, bf);
+    if (out.f_end >= start + count) { return false; }
+    out.join_blk = (int)ir.inst_blk[out.f_end];
+    out.t_store = ir_select_arm_store(ir, out.t_start, out.t_end, out.join_blk);
+    out.f_store = ir_select_arm_store(ir, out.f_start, out.f_end, out.join_blk);
+    if (out.t_store < 0 || out.f_store < 0) { return false; }
+    out.local = (int)ir.inst_a[out.t_store];
+    if ((int)ir.inst_a[out.f_store] != out.local || ty_is_float((int)ir.ast.local_type[out.local])) { return false; }
+    out.t_val = (int)ir.inst_b[out.t_store];
+    out.f_val = (int)ir.inst_b[out.f_store];
+    out.end_id = out.f_end;
+    out.kind = 2;
+    return true;
+}
+
+bool ir_match_select(struct Ir* ir, int start, int count, int cmp_id, struct IrSelect* out) {
+    out.kind = 0;
+    let br_id = cmp_id + 1;
+    let blk = (int)ir.inst_blk[cmp_id];
+    if (br_id + 1 >= start + count || (int)ir.inst_op[cmp_id] != IR_CMP) { return false; }
+    if ((int)ir.inst_op[br_id] != IR_BR || (int)ir.inst_a[br_id] != cmp_id || (int)ir.inst_blk[br_id] != blk) { return false; }
+    let bt = (int)ir.inst_b[br_id];
+    let bf = (int)ir.inst_c[br_id];
+    out.t_start = br_id + 1;
+    if (bt == blk || (int)ir.inst_blk[out.t_start] != bt || !ir_blk_only_pred(ir, start, count, br_id, bt)) { return false; }
+    out.t_end = ir_blk_end(ir, start, count, out.t_start, bt);
+    if (out.t_end >= start + count || (int)ir.inst_blk[out.t_end] != bf) { return false; }
+    out.t_store = ir_select_arm_store(ir, out.t_start, out.t_end, bf);
+    if (out.t_store < 0) { return ir_select_match_else(ir, start, count, br_id, out); }
+    out.local = (int)ir.inst_a[out.t_store];
+    out.t_val = (int)ir.inst_b[out.t_store];
+    if (!ir_select_is_const_step(ir, out.t_val, out.local)) { return false; }
+    out.f_start = -1;
+    out.f_end = -1;
+    out.f_store = -1;
+    out.f_val = -1;
+    out.join_blk = bf;
+    out.end_id = out.t_end;
+    out.kind = 1;
+    return true;
 }

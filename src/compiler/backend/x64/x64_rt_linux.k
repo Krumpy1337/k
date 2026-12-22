@@ -1,3 +1,8 @@
+int x_rt_exit_num(struct X64* x) {
+    if (x.target == 8) { return 60; }
+    return 231;
+}
+
 void x_rt_linux_start(struct X64* x) {
     x.entry_off = x.code_len;
     x_u8(x, 72); x_u8(x, 139); x_u8(x, 4); x_u8(x, 36);
@@ -7,7 +12,7 @@ void x_rt_linux_start(struct X64* x) {
     x_u8(x, 72); x_u8(x, 131); x_u8(x, 228); x_u8(x, 240);
     x_call_rel(x, 2, x.main_fn);
     x_mov_rr(x, 7, 0);
-    x_mov_ri32(x, 0, 231);
+    x_mov_ri32(x, 0, x_rt_exit_num(x));
     x_syscall(x);
 }
 
@@ -33,7 +38,7 @@ void x_rt_linux_simple(struct X64* x) {
     x_u8(x, 195);
 
     x.rt_pos[6] = (u64)x.code_len;
-    x_mov_ri32(x, 0, 231);
+    x_mov_ri32(x, 0, x_rt_exit_num(x));
     x_syscall(x);
 
     x.rt_pos[7] = (u64)x.code_len;
@@ -43,7 +48,7 @@ void x_rt_linux_simple(struct X64* x) {
     x_mov_ri32(x, 0, 1);
     x_syscall(x);
     x_mov_ri32(x, 7, 101);
-    x_mov_ri32(x, 0, 231);
+    x_mov_ri32(x, 0, x_rt_exit_num(x));
     x_syscall(x);
 }
 
@@ -157,7 +162,7 @@ void x_rt_linux_write_file(struct X64* x) {
     x_rt_linux_copy_path(x);
     if (x.target == 8) {
         x_lea_rbp(x, 7, -4096);
-        x_mov_ri32(x, 6, 65);
+        x_mov_ri32(x, 6, 577);
         x_mov_ri32(x, 0, 2);
     } else {
         x_mov_ri64(x, 7, -100);
@@ -216,6 +221,7 @@ void x_rt_linux_dl(struct X64* x) {
     x_mov_rr(x, 2, 1);
     x_mov_rr(x, 10, 8);
     x_mov_rr(x, 8, 9);
+    x_mov_ri32(x, 9, 0);
     x_syscall(x);
     x_u8(x, 195);
 }

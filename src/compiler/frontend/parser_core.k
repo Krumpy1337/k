@@ -138,7 +138,7 @@ int p_intern_struct(struct Parser* p, int tok) {
     ast.struct_field_start[id] = (u64)0;
     ast.struct_field_len[id] = (u64)0;
     ast.struct_size[id] = (u64)0;
-    ast.struct_align[id] = (u64)1;
+    ast.struct_align[id] = (u64)0;
     ast.struct_defined[id] = (u64)0;
     ast.struct_packed[id] = (u64)0;
     ast.struct_min_align[id] = (u64)1;

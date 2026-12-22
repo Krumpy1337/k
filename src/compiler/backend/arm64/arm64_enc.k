@@ -40,6 +40,8 @@ struct Arm64 {
     u8* sha_dig;
     int cur_frame;
     int cur_saved;
+    int cur_fsaved;
+    int cur_fbase;
     int cur_is_leaf;
     int cur_spill_base;
     int cur_out_bytes;
@@ -83,7 +85,7 @@ void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Tokens
     a.val_reg = arena_bytes(arena, limit_ir_insts());
     a.blk_weight = arena_u32s(arena, limit_ir_blocks());
     a.blk_start = arena_u32s(arena, limit_ir_blocks());
-    a.reg_end = arena_words(arena, 8);
+    a.reg_end = arena_words(arena, 16);
     a.fn_reach = arena_bytes(arena, limit_functions());
     a.fn_q = arena_words(arena, limit_functions());
     a.rt_pos = arena_words(arena, 16);
@@ -92,6 +94,8 @@ void a64_init(struct Arm64* a, struct Arena* arena, struct Ir* ir, struct Tokens
     a.sha_dig = arena_bytes(arena, 32);
     a.cur_frame = 0;
     a.cur_saved = 0;
+    a.cur_fsaved = 0;
+    a.cur_fbase = 8;
     a.cur_is_leaf = 0;
     a.cur_spill_base = 0;
     a.cur_out_bytes = 0;
@@ -232,13 +236,27 @@ void a64_asr_imm(struct Arm64* a, int rd, int rn, int k) {
     a64_u32(a, op);
 }
 
-bool a64_and_mask_imm(struct Arm64* a, int rd, int rn, int mask) {
-    let base = (u32)0;
-    if (mask == 15) { base = (u32)0x92400C00; }
-    if (mask == 255) { base = (u32)0x92401C00; }
-    if (mask == 65535) { base = (u32)0x92403C00; }
-    if ((int)base == 0) { return false; }
-    a64_u32(a, base | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31));
+int a64_mask_run_bits(int mask) {
+    if (mask == 0 || mask == -1) { return -1; }
+    let lo = 0;
+    for (k in 0..64) {
+        if (((mask >> k) & 1) != 0) { lo = k; break; }
+    }
+    let run = mask >> lo;
+    if (lo > 0) { run = run & ((1 << (64 - lo)) - 1); }
+    let len = 0;
+    for (k in 0..64) {
+        if (((run >> k) & 1) == 0) { break; }
+        len = k + 1;
+    }
+    if (len < 64 && run != (1 << len) - 1) { return -1; }
+    return (((64 - lo) & 63) << 6) | (len - 1);
+}
+
+bool a64_and_mask_imm(struct Arm64* a, u32 base_op, int rd, int rn, int mask) {
+    let bits = a64_mask_run_bits(mask);
+    if (bits < 0) { return false; }
+    a64_u32(a, base_op | ((u32)bits << (u32)10) | ((u32)(rn & 31) << (u32)5) | (u32)(rd & 31));
     return true;
 }
 
